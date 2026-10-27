@@ -2,6 +2,8 @@
 This is the Juan language specification. (Mainly made to implement Juan properly)  
 This does NOT help the average programmer or whatever, this is just for me to write everything about Juan and how it works inside to again, implement it well.
 
+Formal verification is defined in [Section 18: Formal Verification & Assurance](#18-formal-verification--assurance), including contracts, state invariants, proof obligations and expert assurance models.
+
 ## 1. Naming Conventions
 
 Juan diagnoses declarations that do not follow these case styles. Projects may promote the warnings to errors.
@@ -1046,7 +1048,7 @@ fn clamp_lower(v: f32x4, min_val: f32): f32x4 {
 
 ---
 
-## 12. Attributes & Contracts
+## 12. Attributes
 
 Attributes are compiler metadata or obligations attached to an existing declaration. Attributes are NOT automatically macros.
 
@@ -1125,17 +1127,7 @@ Primitive packed fields support copied reads and writes through compiler-generat
 
 `size_of<T>()` and `align_of<T>()` return constant `ByteSize` values. `offset_of<T>(field)` returns a constant byte offset for an accessible field of an explicitly laid-out record. These operations expose no pointer and do not authorize reading padding bytes.
 
-### 12.3 Contract Semantics
-
-Contract expressions are pure. They may not mutate, allocate runtime objects, perform I/O, read clocks or randomness, or call functions whose effects are incompatible with specification evaluation.
-
-`old(expression)` denotes a value captured before the function body executes. The expression must be specification-pure and copyable without heap allocation; resource owners and live borrows are ineligible. In `@ensures`, `result` names the returned value and is read-only. Postconditions run after return-value evaluation and before local destruction; they do not run on traps or cancellation.
-
-Contracts are checked at runtime unless the compiler proves them. A proven check may be omitted without changing the contract's meaning. Failed checks identify the contract, source location and relevant values.
-
-Runtime quantifiers must have finite bounded domains. Floating-point contracts use Juan's ordinary IEEE behavior, including explicit handling of NaN when relevant.
-
-Declared parameter modes provide the initial frame condition: a function may only modify state reachable through `mut` parameters or explicitly authorized host effects.
+Contract semantics and proof obligations are defined in Section 18, Formal Verification & Assurance.
 
 ---
 
@@ -1796,6 +1788,8 @@ Lex
   -> Expand macros
   -> Resolve ordinary names
   -> Check types, access, ownership, escape and effects
+  -> Generate contract and safety obligations
+  -> Prove selected obligations and retain required runtime checks
   -> Lower to Juan IR
   -> Emit VM bytecode or a host-linked native object
 ```
@@ -1850,3 +1844,243 @@ Main-thread event delivery follows registration phase/priority/identity ordering
 ### 17.5 Editor Metadata
 
 Generated bindings expose opt-in record/field metadata for inspector labels, ranges, defaults, asset kinds and serializer identities. Imported attribute macros express that metadata using Section 13. Metadata does not bypass visibility, ownership or validation. Editors modify live values through validated host accessors, with incompatible type changes following the ordinary reload rules.
+
+---
+
+## 18. Formal Verification & Assurance
+
+Juan combines always-on language safety with contracts that describe program behavior. Verification proves the selected properties for every execution admitted by their model, under explicitly recorded external assumptions. It does not infer missing requirements or establish that a correct implementation of a contract is the intended game behavior.
+
+### 18.1 Verification Modes
+
+Verification is independent of bytecode or native compilation. A project selects declarations, modules and required property categories in its build configuration.
+
+* **Checked execution** — Enforces the ordinary type, ownership, access, escape and effect rules. Executable contracts and safety checks remain at runtime unless proved redundant.
+* **Runtime-safety verification** — Additionally requires proof that language traps are unreachable in the selected code, including arithmetic, indexing, borrow checks, contract checks, arena exhaustion and execution-budget checks.
+* **Functional verification** — Additionally proves the selected behavioral contracts, invariant preservation, mutation limits and termination obligations. Exported verified operations publish contracts sufficient for modular checking.
+
+Both verification modes reject counterexamples and unknown required obligations. Neither silently substitutes a runtime check for a required static proof. Checked execution may retain a check when its obligation is unknown; a demonstrated violation is diagnosed.
+
+External input may legitimately produce `Result.Err`. Proving a decoder safe means it accepts only valid values and returns an error for invalid input, not that every packet is valid. Heap exhaustion, host failures and scheduler behavior require explicit models or reported assumptions; a verification mode does not make them disappear.
+
+### 18.2 Contract Forms
+
+Contract attributes attach to functions, types or loops:
+
+| Form | Target | Obligation |
+| --- | --- | --- |
+| `@requires(condition)` | Function | Callers establish the condition before entry. |
+| `@ensures(condition)` | Function | Every normal return establishes the condition, including an `Err` or `None` return. |
+| `@invariant(condition)` | Type | Construction and observable mutation boundaries preserve the condition. |
+| `@invariant(condition)` | Loop | Entry and every backedge establish the condition. |
+| `@decreases(measure)` | Function or loop | A nonnegative integer measure decreases on recursion or iteration. |
+| `@trusted("reason")` | External function declaration | Its published contract is an explicitly justified assumption. |
+
+Repeated preconditions, postconditions and invariants are conjoined. Attribute groups have the same meaning as separate prefixes. These attributes do not replace the parameter modes or effect constraints.
+
+```juan
+@requires(index < items.count)
+@ensures(result == items[index])
+fn item_at(items: Slice<i32>, index: usize): i32 {
+    items[index]
+}
+```
+
+Each call must establish the precondition. A guard such as `if index < items.count` supplies that fact on its successful branch. Verification follows every path to the call, rather than testing only one execution.
+
+The function body is checked assuming its preconditions and must establish its postconditions. In checked execution, an unproved precondition is checked before entering the body. A false precondition traps rather than granting the optimizer permission to assume arbitrary behavior.
+
+### 18.3 Specification Expressions
+
+Contract conditions have type `bool`. They are deterministic and specification-pure: they cannot mutate state, allocate runtime storage, perform I/O, suspend, block, read uncontrolled clocks or randomness, or invoke an unmodeled host operation. Calls must have compatible effects and established termination. `@pure` alone is insufficient because an ordinary pure function may allocate.
+
+Contracts may inspect state protected by the current read or exclusive access. They cannot inspect concurrently mutable state without the synchronization required for ordinary reads. Every indexing operation, division and other partial operation inside a contract creates its own safety obligation.
+
+These names and forms are contextual inside specification expressions:
+
+* `value` refers to the instance governed by a type invariant.
+* `result` refers to the read-only return value in a postcondition.
+* `old(expression)` evaluates the expression in the function-entry state.
+* `forall name in start..end => condition` quantifies over a half-open integer range.
+* `exists name in start..end => condition` requires a satisfying element in that range.
+
+A quantifier extends to the end of its enclosing expression; parentheses delimit it when combined with another expression. Its binding is local to its predicate. Bounds are evaluated once. An empty range makes `forall` true and `exists` false. Logical implication is written with ordinary Boolean operators, such as `!condition || consequence`; `=>` is not a general implication operator.
+
+`old` is valid in function postconditions and loop annotations within that function, always relative to function entry. Nested `old` is invalid. Runtime snapshots must be copyable without heap allocation and cannot contain resource owners or live borrows. A scalar observation such as `old(items.count)` is valid even when `items` is move-only. Quantifiers may not make a runtime snapshot depend on a binding that does not exist at entry.
+
+Executable quantifiers have finite domains and retain their iteration cost unless discharged statically. A specification form that cannot be evaluated under these rules must belong to an explicitly proof-only obligation; it cannot silently lose its runtime check. Proof-only logical snapshots are described in Section 18.11.
+
+### 18.4 Type Invariants & State Consistency
+
+Type invariants express relationships that must survive mutations across functions and frames:
+
+```juan
+@invariant(value.current >= 0 && value.current <= 100)
+type Health = {
+    current: i32
+}
+
+@invariant(value.positions.count == value.velocities.count)
+@invariant(value.positions.count == value.lifetimes.count)
+type Particles = {
+    positions: Buffer<Vec3>,
+    velocities: Buffer<Vec3>,
+    lifetimes: Buffer<f32>
+}
+```
+
+Every constructor, record update, decoder and host adapter producing one of these values must establish its invariants. An invariant on a union may match its active variant. An enclosing value's invariant is not automatically proved merely because every field is individually well-typed.
+
+Exclusive access may temporarily open an invariant while updating related fields. The value must be restored before returning, publishing it, passing the complete value to a callee that assumes its invariant, releasing synchronization, or suspending. A helper receiving only a field does not assume the enclosing invariant. An alias, callback or host reentry must not observe the temporarily invalid owner.
+
+Opening an invariant grants no exception to memory, ownership or arithmetic safety. On a trap or cancellation, externally retained state must be restored before cleanup exposes it; otherwise the operation must prove that interruption is unreachable or use an explicit staged update. Destructors and cancellation checkpoints cannot assume an invariant that the current mutation has opened.
+
+For `Particles`, removing a position without removing its matching velocity violates the length invariant at the first required restoration boundary. The diagnostic identifies that mutation, rather than waiting for a later indexing failure. Equal lengths do not prove that the elements still correspond: element identity or ordering needs a further contract.
+
+### 18.5 Function Proofs & Mutation Limits
+
+```juan
+@requires(amount >= 0 && amount <= 100)
+@ensures(health.current <= old(health.current))
+fn apply_damage(mut health: Health, amount: i32) {
+    let remaining = health.current - amount
+    health.current = if remaining < 0 { 0 } else { remaining }
+}
+```
+
+The `Health` invariant and precondition bound the subtraction. The body must preserve the invariant and prove that health does not increase. Callers use those facts without inspecting the implementation.
+
+Declared parameter modes and published effects form the access boundary. They do not imply that all accessible state changes, nor that shared interior mutation is absent. Precise mutation summaries include cell/lock interiors, callable captures and authorized host state. A proof may treat a place as unchanged only if the complete call's summary excludes it or a postcondition establishes preservation.
+
+Contracts may strengthen those summaries, for example by preserving collection lengths or every element except one. Dependencies include the summaries and contracts used in the proof; editing a helper invalidates dependent proofs when its published behavior changes.
+
+A postcondition is evaluated after the return value is formed and before local destruction. It covers `?` propagation as a return, but not a trap or cancellation. Cleanup is verified separately. Claims about the state observed after a call include destructor effects; a pre-cleanup postcondition alone cannot establish them.
+
+Generic bodies are verified against their declared structural requirements, not properties guessed from one instantiation. Calls through function values use the callable's published access and effect guarantees. Additional behavioral guarantees require a verified wrapper or proof interface; they cannot be inferred from an erased callable's name.
+
+### 18.6 Loops, Recursion & Termination
+
+```juan
+fn clear(mut items: Buffer<i32>) {
+    let mut i: usize = 0
+
+    @invariant(i <= items.count)
+    @invariant(forall j in 0..i => items[j] == 0)
+    @decreases(items.count - i)
+    while i < items.count {
+        items[i] = 0
+        i += 1
+    }
+}
+```
+
+The verifier establishes invariants before the first iteration, assumes them and the condition for an arbitrary iteration, and proves them again at each backedge. `continue` must establish the backedge obligations. A `break` exits through its own path and establishes the surrounding obligations; it does not establish the negation of the loop condition.
+
+A decreasing measure is nonnegative at each comparison and strictly smaller at every backedge or recursive call. Mutually recursive functions require a common well-founded measure across their call cycle. An executable decrease check can detect a violated measure but is not a static termination proof.
+
+Termination is separate from postcondition validity. A reactive script intended to run indefinitely is checked slice by slice; it does not claim whole-script termination. Proving that each slice finishes does not prove that a wait eventually becomes ready.
+
+### 18.7 Boundaries, Scripts & Hot Reload
+
+Files, network packets, editor values and foreign results are validated before they become invariant-bearing values. Trusted Rust bindings publish access, effects, ownership, failure behavior and behavioral assumptions. Juan does not prove arbitrary Rust code by trusting its binding.
+
+`@trusted` requires a nonempty reason and identifies an external assumption in the report. Projects may restrict it to approved boundary modules. It cannot mark an arbitrary failed Juan proof as successful. Missing foreign metadata is unknown, not an implicit assumption.
+
+A handle lookup still returns `Option` unless validity is established for the actual protected interval. Validity before suspension does not imply validity afterward. Suspension preserves only facts about state that other scripts, tasks and the host cannot change, together with explicitly proved environmental guarantees.
+
+Cancellation and reload are modeled transitions. Proofs include resource cleanup, callback revocation and registration ownership when those behaviors are in scope. A retained generation keeps the contracts and code against which its proof was checked. Replacement code, migrated state and new bindings require compatible proof interfaces or revalidation; an old proof does not certify a new generation.
+
+### 18.8 Concurrency, Protocols & Time
+
+Data-race freedom comes from Juan's access rules, shareability checks, structured tasks and synchronization. It does not require ordinary scripters to write a concurrency proof.
+
+Stronger properties require additional models:
+
+* **Logical atomicity** — An operation is equivalent to one indivisible abstract state transition. Two individually safe lock acquisitions do not prove a check-then-act operation atomic.
+* **Deadlock freedom** — The modeled wait graph has no cycle. The lock restrictions in Section 14.6 remove some causes, but do not prove freedom from script wait cycles or blocking foreign calls.
+* **Progress** — Required work eventually completes under named scheduler and environment fairness assumptions. Race freedom is not starvation freedom.
+* **Protocol fidelity** — Tagged states and transition contracts constrain message order, accepted payloads and completion. Delivery, retries, duplication and disconnection belong to the transport model.
+* **Temporal behavior** — Trace properties relate successive ticks, events or transitions. A bounded rule such as “complete or cancel within five ticks” has a finite failure witness; unbounded eventual completion cannot be established by observing a finite run.
+
+Expert proof interfaces describe atomic transitions, allowed environmental interference and temporal properties over explicit observation points. They do not insert locks, transactions or scheduler behavior. Protocol libraries may generate ordinary types and transition functions through the existing macro system.
+
+Runtime monitors can check bounded deadlines and observed traces. A monitor is reported as checked, not as a universal proof. Models must state how cancellation, reload, paused game time and missing host ticks affect their obligations.
+
+### 18.9 Numerical, Resource & Security Properties
+
+Floating-point proofs use Juan's IEEE semantics, including rounding, signed zero, NaN and infinity. Treating an `f32` as an exact real number is invalid unless a separate error theorem connects that abstraction to the implementation. Physics properties require explicit shape, motion, timestep and precision assumptions.
+
+The verification system distinguishes these claims:
+
+| Property | Required evidence |
+| --- | --- |
+| Valid physics values | Invariants for finite vectors, positive mass, valid bounds and permitted timesteps. |
+| Stable simulation or collision accuracy | Algorithm-specific numerical and geometry models with error bounds. |
+| Deterministic replay | Explicit input/seed state, controlled effects and reductions, and a named numerical/target model. |
+| Arena or queue capacity | Bounds on live demand, including alignment, metadata, retained arena regions and worker partitions. |
+| Bounded memory retention | Ownership and lifetime bounds covering reference cycles, callbacks, scripts and retained generations. |
+| Bounded execution work | Loop/recursion bounds, library cost contracts and cleanup costs. |
+| Frame-time deadline | A target-specific compiler, runtime, host-call and scheduling cost model; operation counts alone are insufficient. |
+| Serialization correctness | Round-trip or migration contracts under the chosen schema and format rules. |
+| Capability confinement | A modeled set of allowed host operations and validated authority-bearing values. |
+| Information-flow security | Relational proofs that permitted observations do not reveal protected inputs. |
+
+`@no_heap_alloc` proves an effect restriction, not arena capacity, bounded destruction time or absence of retained memory. Reference-count cycles remain subject to Section 14.1; deterministic ownership is not an unconditional leak-freedom theorem.
+
+Security proofs state which observations an adversary can make and which releases of information are authorized. Source-level confidentiality does not establish constant-time execution or absence of hardware side channels.
+
+### 18.10 Outcomes & Diagnostics
+
+Each obligation records its source location, property, assumptions and outcome:
+
+* **Proved** — Established for every modeled execution.
+* **Disproved** — A counterexample violates the stated property.
+* **Unknown** — Insufficient contracts, unsupported reasoning or exhausted proof resources.
+* **Checked** — Enforced dynamically at an identified boundary.
+* **Trusted** — Depends on an explicit external assumption.
+* **Unverified** — No proof or check covers the property.
+
+A failed proof attempt is not automatically a counterexample. An abstract counterexample that cannot be validated against the program is reported as a possible counterexample or unknown. Required static obligations cannot be satisfied by checked or unverified status; permitted trusted assumptions remain visible in every dependent result.
+
+Diagnostics show the failed contract, relevant path or schedule, modeled inputs and the mutations responsible. For example:
+
+```text
+Particles invariant not restored at return
+required: positions.count == velocities.count
+
+entry: positions = 1, velocities = 1, lifetimes = 1
+exit:  positions = 0, velocities = 1, lifetimes = 0
+
+positions was shortened; velocities was not
+```
+
+Tools may suggest repairs, but cannot choose whether a program should clamp, reject or otherwise change behavior. A proof-checked candidate is correct only relative to the written contracts.
+
+Verification is incremental and budgeted. Local ranges and effects need not wait for expensive quantified or concurrent proofs. Timeouts remain unknown, and a verified artifact is withheld while required obligations remain unresolved.
+
+### 18.11 Expert Proof Interfaces
+
+Proof-only modules supplement executable contracts with logical models, ghost state, lemmas, induction, quantified frame properties, separation logic, temporal models and relational properties. These facilities use imported proof libraries and the macro system rather than additional ordinary control-flow keywords.
+
+A proof interface identifies its declarations, mathematical domains, assumptions, observations and obligations in versioned metadata. Logical sequences and entry-state snapshots may describe entire containers without copying them at runtime. Such snapshots are distinct from executable `old` captures and cannot be requested by an ordinary runtime contract.
+
+Ghost state and proof terms are erased. Runtime control flow, results, ownership and effects cannot depend on erased values. Erasing a proof must not erase resource cleanup or a required runtime check. Lemmas used to discharge obligations must themselves be proved or explicitly listed as external assumptions; circular assumptions are not proofs.
+
+Specialized engines may handle ranges, bit-vectors, floating point, model checking, protocol state, concurrent invariants and target budgets. External and interactive proofs feed the same obligation system. A successful certificate is checked against a versioned proof kernel and formal language model; solver success without a checked certificate is identified as a trusted solver result.
+
+### 18.12 Proof Artifacts & Trust
+
+An assurance report accompanies a verified artifact and records:
+
+* The selected scope, property categories and verification mode.
+* Proven declarations, remaining checks and unresolved obligations.
+* Host, scheduler, numerical, resource and hardware assumptions.
+* Proof-engine and kernel versions, certificate status and resource limits.
+* Hashes of code, expanded macros, contracts, dependencies and target models.
+* Whether lowering, bytecode execution and native code generation are validated or trusted.
+
+Changes invalidate the affected proofs, including changes to destructors, library summaries, bindings and reload contracts. Cached proofs are reusable only when their recorded dependencies still match.
+
+Source verification does not by itself prove the compiler, VM, runtime or native backend correct. End-to-end assurance requires semantics-preserving compilation established by verified transformations or translation validation, together with a modeled runtime and explicit host assumptions. Conformance tests provide evidence but are not a substitute for that proof.
+
+A verified claim covers its stated properties and scope. Missing requirements, incorrect assumptions and unintended-but-permitted behavior remain possible; the report must never label them universally bug-free.
