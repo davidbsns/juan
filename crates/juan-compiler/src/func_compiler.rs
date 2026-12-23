@@ -38,6 +38,11 @@ impl<'a> FunctionCompiler<'a> {
                     self.chunk.write_opcode(Opcode::PushInt);
                     self.chunk.write_i32(i as i32);
                 }
+
+                Literal::Bool(b) => {
+                    self.chunk.write_opcode(Opcode::PushBool);
+                    self.chunk.write_u8(b as u8);
+                }
             },
 
             Expr::BinaryOp { op, left, right } => {
@@ -50,6 +55,12 @@ impl<'a> FunctionCompiler<'a> {
                     Op::Mul => Opcode::Mul,
                     Op::Div => Opcode::Div,
                     Op::Rem => Opcode::Rem,
+                    Op::Eq => Opcode::Eq,
+                    Op::Ne => Opcode::Ne,
+                    Op::Ge => Opcode::Ge,
+                    Op::Gt => Opcode::Gt,
+                    Op::Le => Opcode::Le,
+                    Op::Lt => Opcode::Lt,
                 };
 
                 self.chunk.write_opcode(opcode);
@@ -60,6 +71,7 @@ impl<'a> FunctionCompiler<'a> {
 
                 let opcode = match op {
                     UnaryOp::Neg => Opcode::Neg,
+                    UnaryOp::Not => Opcode::Not,
                 };
 
                 self.chunk.write_opcode(opcode);

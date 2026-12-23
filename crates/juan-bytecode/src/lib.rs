@@ -8,6 +8,7 @@ use num_enum::TryFromPrimitive;
 pub enum Opcode {
     PushInt,
     PushUnit,
+    PushBool,
     LoadLocal,
     Add,
     Sub,
@@ -15,6 +16,13 @@ pub enum Opcode {
     Div,
     Rem,
     Neg,
+    Not,
+    Eq,
+    Ne,
+    Ge,
+    Gt,
+    Le,
+    Lt,
     Pop,
     Call,
     Return,
@@ -46,6 +54,10 @@ impl Chunk {
         self.bytes.extend_from_slice(&value.to_le_bytes());
     }
 
+    pub fn write_u8(&mut self, value: u8) {
+        self.bytes.push(value);
+    }
+
     pub fn bytes(&self) -> &[u8] {
         &self.bytes
     }
@@ -54,6 +66,7 @@ impl Chunk {
 #[derive(Debug)]
 pub enum Type {
     I32,
+    Bool,
     Unit,
 }
 

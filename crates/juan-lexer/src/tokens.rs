@@ -18,6 +18,8 @@ pub enum TokenKind {
     Fn,
     Module,
     Import,
+    If,
+    Else,
 
     Dot,
     Comma,
@@ -26,7 +28,14 @@ pub enum TokenKind {
     LBrace,
     RBrace,
     Colon,
-    Equal,
+    Bang,
+    Eq,
+    EqEq,
+    BangEq,
+    Less,
+    LessEqual,
+    Greater,
+    GreaterEqual,
     FatArrow,
 
     Identifier,
@@ -34,6 +43,8 @@ pub enum TokenKind {
     UnterminatedStr,
     Int,
     Float,
+    True,
+    False,
 
     Plus,
     Minus,
@@ -62,4 +73,8 @@ pub static KEYWORDS: phf::Map<&'static [u8], TokenKind> = phf_map! {
     b"fn" => TokenKind::Fn,
     b"module" => TokenKind::Module,
     b"import" => TokenKind::Import,
+    b"if" => TokenKind::If,
+    b"else" => TokenKind::Else,
+    b"true" => TokenKind::True,
+    b"false" => TokenKind::False
 };

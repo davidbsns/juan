@@ -25,7 +25,7 @@ fn run() -> Result<(), JuanError> {
     let mut vm = VM::new();
     vm.load(module)?;
 
-    let value = vm.call("math.calculate".to_string())?;
+    let value = vm.call("math.main".to_string())?;
     println!("{:?}", value);
 
     Ok(())

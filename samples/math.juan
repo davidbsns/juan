@@ -1,4 +1,9 @@
 module math
 
-fn get_num(left: i32, right: i32): i32 => left - right
-fn calculate(): i32 => 100 + get_num(get_num(20, 3), get_num(9, 4)) * 2
+fn test(x: i32, y: i32, z: i32, w: bool): bool {
+    (x < y) == (y >= z) != !w
+}
+
+fn main(): bool {
+    test(1, 5, 3, true)
+}

@@ -85,6 +85,11 @@ impl VM {
                     stack.push(Value::I32(num));
                 }
 
+                Ok(Opcode::PushBool) => {
+                    let b = self.read_u8(&mut call_frame.ip, bytes)?;
+                    stack.push(Value::Bool(b != 0))
+                }
+
                 Ok(Opcode::Call) => {
                     let func_id = self.read_u32(&mut call_frame.ip, bytes)?;
                     let arg_count = self.read_u32(&mut call_frame.ip, bytes)?;
@@ -129,6 +134,11 @@ impl VM {
                     }
                 }
 
+                Ok(Opcode::Not) => {
+                    let operand = self.pop_bool(&mut stack)?;
+                    stack.push(Value::Bool(!operand));
+                }
+
                 Ok(op @ (Opcode::Add | Opcode::Sub | Opcode::Mul | Opcode::Div | Opcode::Rem)) => {
                     let rhs = self.pop_i32(&mut stack)?;
                     let lhs = self.pop_i32(&mut stack)?;
@@ -158,6 +168,30 @@ impl VM {
                         Some(a) => stack.push(Value::I32(a)),
                         None => return Err(VMError::IntegerOverflow(lhs, rhs, op_char)),
                     }
+                }
+
+                Ok(
+                    op @ (Opcode::Eq
+                    | Opcode::Ne
+                    | Opcode::Ge
+                    | Opcode::Gt
+                    | Opcode::Le
+                    | Opcode::Lt),
+                ) => {
+                    let rhs = self.pop_i32(&mut stack)?;
+                    let lhs = self.pop_i32(&mut stack)?;
+
+                    let res = match op {
+                        Opcode::Eq => lhs == rhs,
+                        Opcode::Ne => lhs != rhs,
+                        Opcode::Gt => lhs > rhs,
+                        Opcode::Ge => lhs >= rhs,
+                        Opcode::Lt => lhs < rhs,
+                        Opcode::Le => lhs <= rhs,
+                        _ => unreachable!(),
+                    };
+
+                    stack.push(Value::Bool(res))
                 }
 
                 Ok(Opcode::Return) => {
@@ -328,10 +362,26 @@ impl VM {
         Ok(i32::from_le_bytes(self.fetch_4_bytes(ip, bytes)?))
     }
 
+    fn read_u8(&self, ip: &mut usize, bytes: &[u8]) -> Result<u8, VMError> {
+        let Some(slice) = bytes.get(*ip + 1) else {
+            return Err(VMError::UnexpectedEndOfBytecode(*ip));
+        };
+
+        *ip += 1;
+        Ok(*slice)
+    }
+
     fn pop_i32(&self, stack: &mut Vec<Value>) -> Result<i32, VMError> {
         match stack.pop().ok_or(VMError::StackUnderflow)? {
             Value::I32(i) => Ok(i),
             invalid => Err(VMError::InvalidOperandType(invalid.kind(), Type::I32)),
+        }
+    }
+
+    fn pop_bool(&self, stack: &mut Vec<Value>) -> Result<bool, VMError> {
+        match stack.pop().ok_or(VMError::StackUnderflow)? {
+            Value::Bool(b) => Ok(b),
+            invalid => Err(VMError::InvalidOperandType(invalid.kind(), Type::Bool)),
         }
     }
 

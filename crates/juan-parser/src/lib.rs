@@ -16,7 +16,7 @@ pub struct Parser<'a> {
     lexer: &'a mut Lexer<'a>,
     current_token: Token,
     tree: SyntaxTree,
-    paren_depth: u32,
+    in_parens: bool,
 }
 
 impl<'a> Parser<'a> {
@@ -27,7 +27,7 @@ impl<'a> Parser<'a> {
             lexer,
             current_token,
             tree: SyntaxTree::new(),
-            paren_depth: 0,
+            in_parens: false,
         }
     }
 
@@ -142,11 +142,11 @@ impl<'a> Parser<'a> {
 
         let name = Span::new(ident_start, ident_start + ident_len);
 
-        self.paren_depth += 1;
+        let mut params = vec![];
+
         self.expect(TokenKind::LParen)?;
         self.skip_newlines();
 
-        let mut params = vec![];
         while self.current_token.kind == TokenKind::Identifier {
             let param_token = self.expect(TokenKind::Identifier)?;
             self.skip_newlines();
@@ -178,7 +178,6 @@ impl<'a> Parser<'a> {
             }
         }
 
-        self.paren_depth -= 1;
         self.expect(TokenKind::RParen)?;
 
         let mut return_type = None;
@@ -194,7 +193,9 @@ impl<'a> Parser<'a> {
 
         // Expressional functions
         if self.current_token.kind == TokenKind::FatArrow {
-            let body = self.parse_expr()?;
+            self.expect(TokenKind::FatArrow)?;
+
+            let body = self.parse_expr(false)?;
             let (start, len) = self.tree[body].span.unpack::<usize>();
 
             let (token_start, _) = start_token.span.unpack();
@@ -224,22 +225,35 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn parse_expr(&mut self) -> Result<NodeId, ParserError> {
-        let old_depth = self.paren_depth;
-        self.paren_depth = 0;
+    fn parse_expr(&mut self, in_parens: bool) -> Result<NodeId, ParserError> {
+        let previous = self.in_parens;
+        self.in_parens = in_parens;
+        let result = self.parse_comparison();
+        self.in_parens = previous;
+        result
+    }
 
-        self.expect(TokenKind::FatArrow)?;
+    fn parse_comparison(&mut self) -> Result<NodeId, ParserError> {
+        let left = self.parse_term()?;
 
-        let node = self.parse_term()?;
-        self.paren_depth = old_depth;
+        let op = match self.current_token.kind {
+            TokenKind::EqEq => Op::Eq,
+            TokenKind::BangEq => Op::Ne,
+            TokenKind::Greater => Op::Gt,
+            TokenKind::GreaterEqual => Op::Ge,
+            TokenKind::Less => Op::Lt,
+            TokenKind::LessEqual => Op::Le,
+            _ => return Ok(left),
+        };
 
-        Ok(node)
+        self.advance();
+
+        let right = self.parse_term()?;
+
+        Ok(self.allocate(left, right, op))
     }
 
     fn parse_block(&mut self) -> Result<NodeId, ParserError> {
-        let old_depth = self.paren_depth;
-        self.paren_depth = 0;
-
         let token = self.expect(TokenKind::LBrace)?;
         let (start, _) = token.span.unpack();
 
@@ -261,7 +275,7 @@ impl<'a> Parser<'a> {
                 ));
             }
 
-            let node = self.parse_term()?;
+            let node = self.parse_expr(false)?;
             statements.push(node);
 
             if !matches!(
@@ -280,8 +294,6 @@ impl<'a> Parser<'a> {
 
         let tail = statements.pop();
 
-        self.paren_depth = old_depth;
-
         Ok(self.tree.alloc(Node {
             expr: Expr::Block { statements, tail },
             span: Span::new(start, b_start + b_len),
@@ -292,7 +304,7 @@ impl<'a> Parser<'a> {
         let mut left = self.parse_unary()?;
 
         loop {
-            if self.paren_depth > 0 {
+            if self.in_parens {
                 self.skip_newlines();
             }
 
@@ -317,7 +329,7 @@ impl<'a> Parser<'a> {
         let mut left = self.parse_factor()?;
 
         loop {
-            if self.paren_depth > 0 {
+            if self.in_parens {
                 self.skip_newlines();
             }
 
@@ -338,34 +350,32 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_unary(&mut self) -> Result<NodeId, ParserError> {
-        if self.current_token.kind == TokenKind::Minus {
-            let (start, _) = self.current_token.span.unpack();
+        let op = match self.current_token.kind {
+            TokenKind::Minus => UnaryOp::Neg,
+            TokenKind::Bang => UnaryOp::Not,
+            _ => return self.parse_postfix(),
+        };
 
-            self.advance();
-            self.skip_newlines();
+        let (start, _) = self.current_token.span.unpack();
+        self.advance();
+        self.skip_newlines();
 
-            let operand = self.parse_unary()?;
-            let (op_start, op_len) = self.tree[operand].span.unpack::<usize>();
+        let operand = self.parse_unary()?;
+        let (op_start, op_len) = self.tree[operand].span.unpack::<usize>();
 
-            let node = Node {
-                expr: Expr::UnaryOp {
-                    op: UnaryOp::Neg,
-                    operand,
-                },
-                span: Span::new(start, op_start + op_len),
-            };
+        let node = Node {
+            expr: Expr::UnaryOp { op, operand },
+            span: Span::new(start, op_start + op_len),
+        };
 
-            return Ok(self.tree.alloc(node));
-        }
-
-        self.parse_postfix()
+        Ok(self.tree.alloc(node))
     }
 
     fn parse_postfix(&mut self) -> Result<NodeId, ParserError> {
         let mut current_expr = self.parse_primary()?;
 
         loop {
-            if self.paren_depth > 0 {
+            if self.in_parens {
                 self.skip_newlines();
             }
 
@@ -373,13 +383,12 @@ impl<'a> Parser<'a> {
                 return Ok(current_expr);
             }
 
-            self.paren_depth += 1;
             self.expect(TokenKind::LParen)?;
             self.skip_newlines();
 
             let mut args = vec![];
             while self.current_token.kind != TokenKind::RParen {
-                let arg = self.parse_term()?;
+                let arg = self.parse_expr(true)?;
                 args.push(arg);
 
                 self.skip_newlines();
@@ -391,7 +400,6 @@ impl<'a> Parser<'a> {
 
             self.skip_newlines();
 
-            self.paren_depth -= 1;
             let (r_start, r_len) = self.expect(TokenKind::RParen)?.span.unpack::<usize>();
 
             let (callee_start, _) = self.tree[current_expr].span.unpack();
@@ -408,33 +416,26 @@ impl<'a> Parser<'a> {
 
     fn parse_primary(&mut self) -> Result<NodeId, ParserError> {
         match self.current_token.kind {
-            TokenKind::Int => {
-                let (start, len) = self.current_token.span.unpack();
-                let str = &self.lexer.src[start..start + len];
-                // We can be certain it's valid UTF-8 & i64. (I think)
-                let str = std::str::from_utf8(str).expect("invalid UTF-8");
-                let literal: i64 = str.parse().expect("invalid i64");
+            TokenKind::Int | TokenKind::True | TokenKind::False => {
+                if let Some(literal) = self.parse_literal_token()? {
+                    let span = self.current_token.span;
+                    let idx = self.tree.alloc(Node {
+                        expr: Expr::Literal(literal),
+                        span,
+                    });
 
-                let node = Node {
-                    expr: Expr::Literal(Literal::Int(literal)),
-                    span: self.current_token.span,
-                };
-
-                let idx = self.tree.alloc(node);
-                self.advance();
-
-                Ok(idx)
+                    self.advance();
+                    return Ok(idx);
+                } else {
+                    return Err(ParserError::InvalidLiteralToken);
+                }
             }
 
             TokenKind::LParen => {
-                self.paren_depth += 1;
-
                 self.advance();
                 self.skip_newlines();
 
-                let idx = self.parse_term()?;
-
-                self.paren_depth -= 1;
+                let idx = self.parse_expr(true)?;
                 self.expect(TokenKind::RParen)?;
 
                 Ok(idx)
@@ -463,5 +464,32 @@ impl<'a> Parser<'a> {
                 self.current_token.kind.clone(),
             )),
         }
+    }
+
+    #[inline]
+    fn current_bytes(&self) -> &[u8] {
+        let (start, len) = self.current_token.span.unpack();
+        &self.lexer.src[start..start + len]
+    }
+
+    #[inline]
+    fn current_str(&self) -> Result<&str, ParserError> {
+        std::str::from_utf8(self.current_bytes()).map_err(|_| ParserError::InvalidUtf8)
+    }
+
+    fn parse_literal_token(&self) -> Result<Option<Literal>, ParserError> {
+        let lit = match self.current_token.kind {
+            TokenKind::Int => {
+                let s = self.current_str()?;
+                let value: i64 = s.parse().map_err(|_| ParserError::IntOverflow)?;
+                Literal::Int(value)
+            }
+            TokenKind::True => Literal::Bool(true),
+            TokenKind::False => Literal::Bool(false),
+
+            _ => return Ok(None),
+        };
+
+        Ok(Some(lit))
     }
 }

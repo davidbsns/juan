@@ -33,6 +33,7 @@ impl Compiler {
     fn resolve_type(&self, type_ref: &TypeRef, src: &str) -> Result<Type, CompilerError> {
         match type_ref.name.text(src) {
             "i32" => Ok(Type::I32),
+            "bool" => Ok(Type::Bool),
             unknown => Err(CompilerError::UnknownType(unknown.to_owned())),
         }
     }

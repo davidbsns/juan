@@ -8,16 +8,24 @@ pub enum Op {
     Mul,
     Div,
     Rem,
+    Eq,
+    Ne,
+    Ge,
+    Gt,
+    Le,
+    Lt,
 }
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Clone, Copy)]
 pub enum UnaryOp {
     Neg,
+    Not,
 }
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Clone, Copy)]
 pub enum Literal {
     Int(i64),
+    Bool(bool),
 }
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Clone)]
