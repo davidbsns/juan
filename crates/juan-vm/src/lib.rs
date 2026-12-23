@@ -170,20 +170,28 @@ impl VM {
                     }
                 }
 
-                Ok(
-                    op @ (Opcode::Eq
-                    | Opcode::Ne
-                    | Opcode::Ge
-                    | Opcode::Gt
-                    | Opcode::Le
-                    | Opcode::Lt),
-                ) => {
+                Ok(op @ (Opcode::Eq | Opcode::Ne)) => {
+                    let rhs = stack.pop().ok_or(VMError::StackUnderflow)?;
+                    let equal = match rhs {
+                        Value::I32(b) => self.pop_i32(&mut stack)? == b,
+                        Value::Bool(b) => self.pop_bool(&mut stack)? == b,
+                        Value::Unit => {
+                            return Err(VMError::InvalidOperandType(Type::Unit, Type::I32));
+                        }
+                    };
+                    let result = match op {
+                        Opcode::Eq => equal,
+                        Opcode::Ne => !equal,
+                        _ => unreachable!(),
+                    };
+                    stack.push(Value::Bool(result));
+                }
+
+                Ok(op @ (Opcode::Ge | Opcode::Gt | Opcode::Le | Opcode::Lt)) => {
                     let rhs = self.pop_i32(&mut stack)?;
                     let lhs = self.pop_i32(&mut stack)?;
 
                     let res = match op {
-                        Opcode::Eq => lhs == rhs,
-                        Opcode::Ne => lhs != rhs,
                         Opcode::Gt => lhs > rhs,
                         Opcode::Ge => lhs >= rhs,
                         Opcode::Lt => lhs < rhs,

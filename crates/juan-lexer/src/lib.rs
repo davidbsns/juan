@@ -36,35 +36,13 @@ impl<'a> Lexer<'a> {
             b'{' => self.advance(TokenKind::LBrace),
             b'}' => self.advance(TokenKind::RBrace),
             b':' => self.advance(TokenKind::Colon),
-            b'=' => match self.src.get(self.cursor + 1) {
-                Some(&b'>') => {
-                    let start = self.cursor;
-                    self.cursor += 2;
-
-                    Token::new(TokenKind::FatArrow, Span::new(start, self.cursor))
-                }
-
-                Some(&b'=') => {
-                    let start = self.cursor;
-                    self.cursor += 2;
-
-                    Token::new(TokenKind::EqEq, Span::new(start, self.cursor))
-                }
-
-                None => self.advance(TokenKind::Eq),
-                _ => unreachable!(),
-            },
-            b'!' => match self.src.get(self.cursor + 1) {
-                Some(&b'=') => {
-                    let start = self.cursor;
-                    self.cursor += 2;
-
-                    Token::new(TokenKind::BangEq, Span::new(start, self.cursor))
-                }
-
-                None => self.advance(TokenKind::Bang),
-                _ => unreachable!(),
-            },
+            b'=' if self.src.get(self.cursor + 1) == Some(&b'>') => {
+                self.advance_pair(TokenKind::FatArrow)
+            }
+            b'=' => self.with_equal(TokenKind::Eq, TokenKind::EqEq),
+            b'!' => self.with_equal(TokenKind::Bang, TokenKind::BangEq),
+            b'<' => self.with_equal(TokenKind::Less, TokenKind::LessEqual),
+            b'>' => self.with_equal(TokenKind::Greater, TokenKind::GreaterEqual),
             b'+' => self.advance(TokenKind::Plus),
             b'-' => self.advance(TokenKind::Minus),
             b'*' => self.advance(TokenKind::Star),
@@ -86,6 +64,20 @@ impl<'a> Lexer<'a> {
             b'"' => self.read_string(),
             _ => self.read_identifier(),
         }
+    }
+
+    fn with_equal(&mut self, single: TokenKind, pair: TokenKind) -> Token {
+        if self.src.get(self.cursor + 1) == Some(&b'=') {
+            self.advance_pair(pair)
+        } else {
+            self.advance(single)
+        }
+    }
+
+    fn advance_pair(&mut self, kind: TokenKind) -> Token {
+        let start = self.cursor;
+        self.cursor += 2;
+        Token::new(kind, Span::new(start, self.cursor))
     }
 
     fn advance(&mut self, kind: TokenKind) -> Token {
