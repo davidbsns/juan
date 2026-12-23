@@ -90,6 +90,30 @@ impl VM {
                     stack.push(Value::Bool(b != 0))
                 }
 
+                // TODO: clean this up (im too sleepy)
+                Ok(Opcode::Jump) => {
+                    let target = self.read_u32(&mut call_frame.ip, bytes)?;
+                    call_frame.ip = target as usize;
+                }
+
+                Ok(Opcode::JumpIfFalse) => {
+                    let target = self.read_u32(&mut call_frame.ip, bytes)?;
+                    let condition = self.pop_bool(&mut stack)?;
+
+                    if !condition {
+                        call_frame.ip = target as usize;
+                    }
+                }
+
+                Ok(Opcode::JumpIfTrue) => {
+                    let target = self.read_u32(&mut call_frame.ip, bytes)?;
+                    let condition = self.pop_bool(&mut stack)?;
+
+                    if condition {
+                        call_frame.ip = target as usize;
+                    }
+                }
+
                 Ok(Opcode::Call) => {
                     let func_id = self.read_u32(&mut call_frame.ip, bytes)?;
                     let arg_count = self.read_u32(&mut call_frame.ip, bytes)?;
@@ -227,131 +251,6 @@ impl VM {
     }
 }
 
-/*pub fn run(&mut self, id: u32) -> Result<Value, VMError> {
-        let mut stack = Vec::new();
-        let mut call_frames: Vec<CallFrame> = Vec::new();
-
-        call_frames.push(CallFrame {
-            function_id: id,
-            ip: 0,
-            stack_base: 0,
-        });
-
-        while let Some(call_frame) = call_frames.last_mut() {
-            let chunk = self.get_chunk(call_frame.function_id)?;
-
-            let bytes = chunk.bytes();
-
-            if call_frame.ip >= bytes.len() {
-                return Err(VMError::UnexpectedEndOfBytecode(call_frame.ip));
-            }
-
-            let byte = bytes[call_frame.ip];
-            call_frame.ip += 1;
-
-            match Opcode::try_from(byte) {
-                Ok(Opcode::PushInt) => {
-                    let num = self.read_i32(&mut call_frame.ip, bytes)?;
-                    stack.push(Value::I32(num));
-                }
-
-                Ok(Opcode::Call) => {
-                    let func_id = self.read_u32(&mut call_frame.ip, bytes)?;
-                    let arg_count = self.read_u32(&mut call_frame.ip, bytes)?;
-
-                    let stack_base = stack
-                        .len()
-                        .checked_sub(arg_count as usize)
-                        .ok_or(VMError::StackUnderflow)?;
-
-                    call_frames.push(CallFrame {
-                        function_id: func_id,
-                        ip: 0,
-                        stack_base,
-                    });
-                }
-
-                Ok(Opcode::LoadLocal) => {
-                    let id = self.read_u32(&mut call_frame.ip, bytes)?;
-                    let pos = call_frame.stack_base + id as usize;
-                    let value = stack.get(pos).ok_or(VMError::InvalidSlot(pos))?;
-
-                    stack.push(*value);
-                }
-
-                Ok(Opcode::Pop) => {
-                    stack.pop().ok_or(VMError::StackUnderflow)?;
-                }
-
-                Ok(Opcode::PushUnit) => {
-                    stack.push(Value::Unit);
-                }
-
-                Ok(Opcode::Neg) => {
-                    let operand = self.pop_i32(&mut stack)?;
-
-                    match operand.checked_neg() {
-                        Some(i) => stack.push(Value::I32(i)),
-                        None => return Err(VMError::UnaryIntegerOverflow(operand, '-')),
-                    }
-                }
-
-                Ok(op @ (Opcode::Add | Opcode::Sub | Opcode::Mul | Opcode::Div | Opcode::Rem)) => {
-                    let rhs = self.pop_i32(&mut stack)?;
-                    let lhs = self.pop_i32(&mut stack)?;
-
-                    let (op_char, res) = match op {
-                        Opcode::Add => ('+', lhs.checked_add(rhs)),
-                        Opcode::Sub => ('-', lhs.checked_sub(rhs)),
-                        Opcode::Mul => ('*', lhs.checked_mul(rhs)),
-                        Opcode::Rem => {
-                            if rhs == 0 {
-                                return Err(VMError::RemainderByZero);
-                            }
-
-                            ('%', lhs.checked_rem(rhs))
-                        }
-                        Opcode::Div => {
-                            if rhs == 0 {
-                                return Err(VMError::DivisionByZero);
-                            }
-
-                            ('/', lhs.checked_div(rhs))
-                        }
-                        _ => unreachable!(),
-                    };
-
-                    match res {
-                        Some(a) => stack.push(Value::I32(a)),
-                        None => return Err(VMError::IntegerOverflow(lhs, rhs, op_char)),
-                    }
-                }
-
-                Ok(Opcode::Return) => {
-                    let frame = call_frames.pop().ok_or(VMError::StackUnderflow)?;
-
-                    if stack.len() <= frame.stack_base {
-                        return Err(VMError::StackUnderflow);
-                    }
-
-                    let value = stack.pop().ok_or(VMError::StackUnderflow)?;
-                    stack.truncate(frame.stack_base);
-
-                    if call_frames.is_empty() {
-                        return Ok(value);
-                    }
-
-                    stack.push(value);
-                }
-
-                Err(e) => return Err(VMError::TryFromPrimitiveOpcode(e)),
-            }
-        }
-
-        Ok(Value::Unit)
-    }
-}*/
-
 impl VM {
     fn fetch_4_bytes(&self, ip: &mut usize, bytes: &[u8]) -> Result<[u8; 4], VMError> {
         let Some(slice) = bytes.get(*ip..*ip + 4) else {
@@ -371,7 +270,7 @@ impl VM {
     }
 
     fn read_u8(&self, ip: &mut usize, bytes: &[u8]) -> Result<u8, VMError> {
-        let Some(slice) = bytes.get(*ip + 1) else {
+        let Some(slice) = bytes.get(*ip) else {
             return Err(VMError::UnexpectedEndOfBytecode(*ip));
         };
 

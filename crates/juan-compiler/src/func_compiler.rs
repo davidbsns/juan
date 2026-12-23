@@ -90,6 +90,30 @@ impl<'a> FunctionCompiler<'a> {
                 }
             }
 
+            Expr::If {
+                condition,
+                then_branch,
+                else_branch,
+            } => {
+                self.compile_expr(condition)?;
+
+                let else_jump = self.chunk.emit_jump(Opcode::JumpIfFalse);
+
+                self.compile_expr(then_branch)?;
+
+                let end_jump = self.chunk.emit_jump(Opcode::Jump);
+
+                self.chunk.patch_jump(else_jump);
+
+                if let Some(else_branch) = else_branch {
+                    self.compile_expr(else_branch)?;
+                } else {
+                    self.chunk.write_opcode(Opcode::PushUnit);
+                }
+
+                self.chunk.patch_jump(end_jump);
+            }
+
             Expr::Identifier => {
                 let (name_start, name_len) = node.span.unpack();
                 let ident_name = &self.src[name_start..name_start + name_len];

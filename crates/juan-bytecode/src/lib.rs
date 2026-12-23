@@ -25,6 +25,9 @@ pub enum Opcode {
     Lt,
     Pop,
     Call,
+    Jump,
+    JumpIfTrue,
+    JumpIfFalse,
     Return,
 }
 
@@ -44,6 +47,20 @@ impl Chunk {
 
     pub fn write_opcode(&mut self, op: Opcode) {
         self.bytes.push(op as u8);
+    }
+
+    pub fn emit_jump(&mut self, op: Opcode) -> usize {
+        self.write_opcode(op);
+
+        let offset = self.bytes.len();
+        self.write_u32(0);
+
+        offset
+    }
+
+    pub fn patch_jump(&mut self, offset: usize) {
+        let target = self.bytes.len() as u32;
+        self.bytes[offset..offset + 4].copy_from_slice(&target.to_le_bytes());
     }
 
     pub fn write_i32(&mut self, value: i32) {

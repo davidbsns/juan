@@ -50,6 +50,11 @@ pub enum Expr {
         callee: NodeId,
         args: Vec<NodeId>,
     },
+    If {
+        condition: NodeId,
+        then_branch: NodeId,
+        else_branch: Option<NodeId>,
+    },
 }
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]

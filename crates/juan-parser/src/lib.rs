@@ -225,6 +225,37 @@ impl<'a> Parser<'a> {
         })
     }
 
+    fn parse_if(&mut self) -> Result<NodeId, ParserError> {
+        let token = self.expect(TokenKind::If)?;
+
+        let (if_start, _) = token.span.unpack();
+
+        let condition = self.parse_expr(false)?;
+        let then_branch = self.parse_block()?;
+
+        let else_branch = if self.current_token.kind == TokenKind::Else {
+            self.advance();
+            Some(match self.current_token.kind {
+                TokenKind::If => self.parse_if()?,
+                _ => self.parse_block()?,
+            })
+        } else {
+            None
+        };
+
+        let last = else_branch.unwrap_or(then_branch);
+        let (end_start, len) = self.tree[last].span.unpack::<usize>();
+
+        Ok(self.tree.alloc(Node {
+            expr: Expr::If {
+                condition,
+                then_branch,
+                else_branch,
+            },
+            span: Span::new(if_start, end_start + len),
+        }))
+    }
+
     fn parse_expr(&mut self, in_parens: bool) -> Result<NodeId, ParserError> {
         let previous = self.in_parens;
         self.in_parens = in_parens;
@@ -443,6 +474,12 @@ impl<'a> Parser<'a> {
 
             TokenKind::LBrace => {
                 let idx = self.parse_block()?;
+
+                Ok(idx)
+            }
+
+            TokenKind::If => {
+                let idx = self.parse_if()?;
 
                 Ok(idx)
             }

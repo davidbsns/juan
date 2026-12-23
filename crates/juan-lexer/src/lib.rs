@@ -27,7 +27,6 @@ impl<'a> Lexer<'a> {
             return Token::new(TokenKind::Eof, Span::new(self.cursor, self.cursor));
         };
 
-        // Single character here, read_identifier manages the rest
         match current_byte {
             b'.' => self.advance(TokenKind::Dot),
             b',' => self.advance(TokenKind::Comma),

@@ -1,9 +1,9 @@
 module math
 
-fn test(x: i32, y: i32, z: i32, w: bool): bool {
-    ((x < y) == (y >= z)) != !w
-}
-
 fn main(): bool {
-    test(1, 5, 3, true)
+    if 4 == 3 {
+        true
+    } else {
+        false
+    }
 }
