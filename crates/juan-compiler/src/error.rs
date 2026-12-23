@@ -16,4 +16,7 @@ pub enum CompilerError {
 
     #[error("Function {0}: expected argument count {1}, received {2}")]
     ArgumentCountMismatch(String, u32, u32),
+
+    #[error("Type {0} doesn't exist")]
+    UnknownType(String),
 }

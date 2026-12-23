@@ -35,4 +35,9 @@ impl Span {
 
         (start.as_(), len.as_())
     }
+
+    pub fn text<'a>(&self, src: &'a str) -> &'a str {
+        let (start, len) = self.unpack();
+        &src[start..start + len]
+    }
 }

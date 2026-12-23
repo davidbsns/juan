@@ -9,7 +9,6 @@ pub(crate) struct FunctionCompiler<'a> {
     chunk: Chunk,
     ast: &'a SyntaxTree,
     src: &'a str,
-    module_name: &'a str,
     functions: &'a FunctionTable,
     locals: &'a HashMap<&'a str, u32>,
 }
@@ -18,7 +17,6 @@ impl<'a> FunctionCompiler<'a> {
     pub fn new(
         ast: &'a SyntaxTree,
         src: &'a str,
-        module_name: &'a str,
         functions: &'a FunctionTable,
         locals: &'a HashMap<&'a str, u32>,
     ) -> Self {
@@ -26,7 +24,6 @@ impl<'a> FunctionCompiler<'a> {
             chunk: Chunk::new(),
             ast,
             src,
-            module_name,
             functions,
             locals,
         }
@@ -122,12 +119,8 @@ impl<'a> FunctionCompiler<'a> {
 
     fn get_func_name(&self, id: NodeId) -> String {
         let node = &self.ast[id];
-        let (func_start, func_len) = node.span.unpack();
 
-        let func_name = &self.src[func_start..func_start + func_len];
-        let module_name = self.module_name;
-
-        format!("{module_name}.{func_name}")
+        node.span.text(self.src).to_string()
     }
 
     pub fn finish(self) -> Chunk {

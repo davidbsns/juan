@@ -1,3 +1,5 @@
+use juan_bytecode::Type;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Value {
     I32(i32),
@@ -5,16 +7,10 @@ pub enum Value {
 }
 
 impl Value {
-    pub fn kind(&self) -> ValueType {
+    pub fn kind(&self) -> Type {
         match self {
-            Value::I32(_) => ValueType::I32,
-            Value::Unit => ValueType::Unit,
+            Value::I32(_) => Type::I32,
+            Value::Unit => Type::Unit,
         }
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum ValueType {
-    I32,
-    Unit,
 }

@@ -41,4 +41,8 @@ impl FunctionTable {
             .cloned()
             .ok_or(CompilerError::NonExistentFunction(name))
     }
+
+    pub fn into_lookup(self) -> HashMap<String, u32> {
+        self.lookup
+    }
 }

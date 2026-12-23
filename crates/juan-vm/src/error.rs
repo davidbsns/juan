@@ -1,13 +1,29 @@
 use std::array::TryFromSliceError;
 
-use juan_bytecode::Opcode;
+use juan_bytecode::{Opcode, Type};
 use num_enum::TryFromPrimitiveError;
 use thiserror::Error;
 
-use crate::value::ValueType;
-
 #[derive(Debug, Error)]
 pub enum VMError {
+    #[error("Module already loaded: {0}")]
+    ModuleAlreadyLoaded(String),
+
+    #[error("Invalid function path: {0}")]
+    InvalidFunctionPath(String),
+
+    #[error("Invalid module path: {0}")]
+    InvalidModulePath(String),
+
+    #[error("Invalid function name: {0}")]
+    InvalidFunctionName(String),
+
+    #[error("Invalid module ID: {0}")]
+    InvalidModuleId(u32),
+
+    #[error("Invalid function ID: {0}")]
+    InvalidFunctionId(u32),
+
     #[error("Chunk already exists: {0}")]
     ChunkAlreadyExists(String),
 
@@ -18,7 +34,7 @@ pub enum VMError {
     InvalidOpcode(u8),
 
     #[error("Invalid operand type: {0:?}, expected: {1:?}")]
-    InvalidOperandType(ValueType, ValueType),
+    InvalidOperandType(Type, Type),
 
     #[error("Stack underflow")]
     StackUnderflow,

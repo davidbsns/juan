@@ -4,6 +4,8 @@ This does NOT help the average programmer or whatever, this is just for me to wr
 
 Formal verification is defined in [Section 18: Formal Verification & Assurance](#18-formal-verification--assurance), including contracts, state invariants, proof obligations and expert assurance models.
 
+The proposed first usable release is scoped in [Section 19: Juan 0.1 — Minimal Playable Version](#19-juan-01--minimal-playable-version). That section describes an implementation target, not a claim that these features are already implemented.
+
 ## 1. Naming Conventions
 
 Juan diagnoses declarations that do not follow these case styles. Projects may promote the warnings to errors.
@@ -630,13 +632,48 @@ pub fn health(player: Player): f32 => player.health
 
 ### 7.3 Copy & Move Classification
 
-Primitive scalars, owned `str`, `Rc<T>`, `Arc<T>`, `Weak<T>`, `ArcWeak<T>`, `Handle<T>`, `Script`, named function values, union constructors and records/unions made entirely from copyable fields are copyable.
+Juan favors explicit ownership and duplication, like Rust. Primitive scalars copy automatically. Records are move-only by default, even when every field is a scalar; assigning a record to another owning place transfers it rather than implicitly cloning it or creating a reference.
 
-`Buffer<T>`, `Map<K, V, S>`, `Pool<T>`, `Cell<T>`, `Arena`, owned closures, resources and records/unions containing a move-only field are move-only. Assignment, storage, capture or argument passing consumes a move-only value only when ownership is transferred through `take` or another owning position.
+Primitive scalars, owned `str`, `Rc<T>`, `Arc<T>`, `Weak<T>`, `ArcWeak<T>`, `Handle<T>`, `Script`, named function values, union constructors and unions made entirely from copyable fields are copyable. Records become copyable only through the explicit `copy` derive planned below, never merely because their fields are copyable.
+
+`Buffer<T>`, `Map<K, V, S>`, `Pool<T>`, `Cell<T>`, `Arena`, owned closures, resources, records without an explicit `copy` derive and unions containing a move-only field are move-only. Assignment, storage, capture or argument passing consumes a move-only value only when ownership is transferred through `take` or another owning position. Ordinary read and `mut` parameters still borrow temporarily; they do not move or clone their arguments.
 
 Partial moves out of record fields are rejected. A moved binding cannot be used until it is reassigned.
 
 The compiler also infers whether a type is trivially destructible as defined in Section 14.1.
+
+#### Minimal Implementation: Manual Record Cloning
+
+In the minimal implemented version of Juan, record cloning must be implemented manually for each record that needs duplication. There is no automatically supplied record `clone` function and no `clone` or `copy` derive in this minimal version. A record that is only moved or borrowed does not need a clone function.
+
+Declare an ordinary `clone` free function in the record's home module. UFCS makes `player.clone()` call that function; `clone` is not a special method or a separate record library. Export the function with `pub` when callers in other modules need it.
+
+```juan
+type Player = {
+    x: f32,
+    health: i32
+}
+
+fn clone(player: Player): Player {
+    Player {
+        x = player.x,
+        health = player.health
+    }
+}
+
+fn example() {
+    let player = Player { x = 0.0f32, health = 100 }
+    let duplicate = player.clone() // Explicit duplication; player remains usable.
+    let health = player.health     // Scalars copy automatically.
+    let other = player             // Moves player; it is unavailable until reassigned.
+}
+```
+
+A clone function borrows its input and returns a new owned record. It copies scalar fields and explicitly duplicates other fields as appropriate. Cloning does not inherently mean a deep copy: copying a shared handle retains sharing unless the implementation deliberately duplicates its target.
+
+#### Later Extension: Derived Clone and Copy
+
+Later versions will provide imported `clone` and `copy` derives through `@derive`. The `clone` derive will generate the fieldwise clone function; it will not enable implicit copies. The `copy` derive will explicitly opt an eligible record into automatic copying and require every field to be copyable, with no custom destructor. A `copy` derive must also provide or require compatible cloning behavior. These are planned extensions, not prerequisites for the minimal implementation.
 
 ### 7.4 UFCS
 
@@ -1240,8 +1277,8 @@ Juan has no tracing garbage collector. Heap values use deterministic ownership o
 
 Every value is one of:
 
-* **Copyable** — Copied implicitly. Primitive scalars, owned `str`, `Rc<T>`, `Arc<T>`, `Weak<T>`, `ArcWeak<T>`, `Handle<T>`, `Script`, named function values, union constructors and records/unions made entirely from copyable fields.
-* **Move-only** — Transferred through `take` or another owning position. `Buffer<T>`, `Map<K, V, S>`, `Pool<T>`, `Cell<T>`, `Arena`, owned closures, resources and records/unions containing a move-only field.
+* **Copyable** — Copied implicitly. Primitive scalars, owned `str`, `Rc<T>`, `Arc<T>`, `Weak<T>`, `ArcWeak<T>`, `Handle<T>`, `Script`, named function values, union constructors, unions made entirely from copyable fields and records explicitly opting in through the later `copy` derive. The minimal implementation has no implicitly copyable records.
+* **Move-only** — Transferred through `take` or another owning position. `Buffer<T>`, `Map<K, V, S>`, `Pool<T>`, `Cell<T>`, `Arena`, owned closures, resources, records without an explicit `copy` derive and unions containing a move-only field. Record duplication uses an explicitly called, manually implemented clone function in the minimal version (Section 7.3).
 * **Scoped** — Borrows described in Section 8.1, including values allocated in an arena. Never owned; cannot outlive their source.
 
 The ownership class belongs to the value, not only its type name. An ordinary `str` is counted; a `str` produced by an arena is scoped to that arena and owns nothing. A scoped `str` cannot be stored where an owned `str` is required.
@@ -2084,3 +2121,112 @@ Changes invalidate the affected proofs, including changes to destructors, librar
 Source verification does not by itself prove the compiler, VM, runtime or native backend correct. End-to-end assurance requires semantics-preserving compilation established by verified transformations or translation validation, together with a modeled runtime and explicit host assumptions. Conformance tests provide evidence but are not a substitute for that proof.
 
 A verified claim covers its stated properties and scope. Missing requirements, incorrect assumptions and unintended-but-permitted behavior remain possible; the report must never label them universally bug-free.
+
+---
+
+## 19. Juan 0.1 — Minimal Playable Version
+
+### 19.1 Goal & Scope
+
+Juan 0.1 is the smallest practical implementation that can run the gameplay for a complete tiny game, such as Pong, inside a Rust host. The host owns the window, input polling, frame timing, rendering and external resources. Juan owns gameplay decisions: movement, collision checks, scoring, game-over conditions and restart behavior.
+
+This is a proposed release scope, not an implementation-status report. Earlier sections describe the broader language design; features explicitly deferred here are not requirements for 0.1. Supported features retain their specified semantics. Unsupported syntax or operations must produce a clear diagnostic rather than being silently ignored.
+
+The first release uses a single-threaded bytecode VM. Native release compilation, general-purpose engine integration and the complete standard library are later milestones. VM-only execution is an intentional 0.1 limitation relative to Section 15.
+
+### 19.2 Minimum Language Features
+
+| Area | Required for 0.1 |
+| --- | --- |
+| Source structure | One `module` declaration per file, exact module imports, qualified names and `pub` visibility for declarations and fields. A host-supplied source list is sufficient; a package manager is unnecessary. |
+| Basic syntax | Identifiers, `//` comments, decimal literals, Boolean literals, parentheses, braces and the specified newline-separated block items. |
+| Types | `bool`, `i32`, `f32`, `f64` and `Unit`. Preserve `i32` and `f64` as the default unconstrained numeric literal types; explicit `f32` literals and contextual typing support game coordinates. No implicit numeric conversions. |
+| Bindings | `let`, `let mut`, optional explicit type annotations, local type inference, lexical scopes, assignment and scalar compound assignment. No mutable module globals. |
+| Expressions | Scalar arithmetic, unary negation, comparisons, equality, Boolean negation and short-circuit `&&` / `||`, with the specified precedence and evaluation order. |
+| Control flow | Blocks and their tail values, `if` / `else`, `while`, `break`, `continue` and early `return`. |
+| Functions | Named free functions, typed parameters, direct calls, return types, block bodies, and read, `mut` and `take` parameter modes. |
+| Records | Named record types and construction, scalar or nested-record fields, field reads and writes, whole-record moves, and manual cloning. Defaults and record-update syntax can wait. |
+| UFCS | Home-module free-function lookup for record receivers, including `player.clone()`. General extension-function lookup and primitive UFCS conveniences can wait. |
+| Text and debugging | Static UTF-8 string literals with basic escapes and `std.io.println` for text. Dynamic strings, interpolation and formatting are deferred; a host may additionally expose typed numeric debug functions. |
+
+Imports are part of this practical minimum. For example, `import std.io` makes `io.println("Game started")` available. Exact imports must resolve deterministically and diagnose missing modules, inaccessible declarations and name collisions. Selective imports, aliases, package dependencies and importing virtual parent namespace trees can wait.
+
+### 19.3 Ownership & Manual Clone Functions
+
+Juan 0.1 uses explicit, Rust-like ownership:
+
+* Scalars copy automatically.
+* Records move by default, including records containing only scalar fields.
+* Assigning a record to a new owning binding transfers it; using the old binding afterward is an error until reassignment.
+* Ordinary function parameters borrow for reading. `mut` parameters borrow exclusively for writing. `take` parameters receive ownership.
+* Incompatible overlapping access during a call is rejected. A borrowed record cannot be moved out of its source.
+* Partial moves from record fields are not supported.
+
+Every record that needs duplication must have a manually implemented `clone` free function in its home module. `.clone()` is ordinary UFCS, not an automatically available operation. Records used only by move or borrow require no clone function. Section 7.3 contains the manual implementation example.
+
+There are no `clone` or `copy` derives in 0.1. Later, the `clone` derive will generate explicit fieldwise duplication, and the `copy` derive will let eligible records opt into implicit copying. Neither feature is needed to finish the first game.
+
+Keeping game state to scalars and records avoids requiring dynamic containers, shared ownership, user destructors or a general-purpose heap-value lifetime system in this milestone. VM storage still requires ordinary runtime memory management; this scope does not claim that the interpreter itself allocates nothing.
+
+### 19.4 Rust Host & Persistent Game State
+
+The Rust host loads a compiled module and invokes exported functions by a checked interface. Function names such as `init` and `update` are host conventions, not reserved Juan entry points.
+
+A minimal game interface can use these signatures:
+
+```juan
+pub fn init(): State
+pub fn update(mut state: State, input: Input, dt: f32)
+```
+
+These illustrate the interface; the game supplies function bodies and defines `State` and `Input` as records. The host retains an owned Juan state value between calls, passes temporary access to it during `update`, and reads render-relevant fields through validated access after the call. `Input` can be a few Boolean fields. The host passes elapsed seconds as `f32`; the full `Duration` API is not required for 0.1.
+
+Rust need not share its native struct layout with Juan. The initial adapter may use checked value marshalling and runtime-owned state storage. It must validate types and signatures, preserve access modes, and never manufacture overlapping Rust mutable references. Read and mutable access end when the call returns.
+
+The host supplies typed free-function bindings for the small API actually needed, including printing. It may draw directly from the state after each update, so Juan does not need to own textures, windows or renderer resources. A binding may not retain a temporary Juan borrow or reenter the VM while incompatible access is active.
+
+### 19.5 Development Reloading
+
+Simple reload-on-save is included in the proposed 0.1 development experience. It is a clean runtime restart inside the running host, not the full state-preserving generation system of Section 14.7.
+
+1. A file change or explicit reload command compiles and validates a complete replacement for the small game's Juan modules and host interfaces.
+2. Compilation or interface-validation failure reports diagnostics and leaves the current game code and state running.
+3. After successful validation, the host waits for a boundary between frames when no Juan call or temporary borrow is active.
+4. The host discards the old Juan runtime and game state, installs the replacement, and calls initialization again. The window and host-owned rendering resources can remain open.
+
+Successful reload resets scores, positions and other Juan state. No live state migration, retained old generations, closure preservation, callback replacement or suspended-script continuation is required. Recompile the entire small program initially; incremental compilation can wait.
+
+If initialization of the replacement traps, report it and pause gameplay so the developer can fix and reload again. Keeping the old session after an initialization failure would require a stronger transactional startup design and is not promised in 0.1.
+
+Preserving state across compatible edits is a later enhancement. It requires explicit compatibility checks and lifetime rules; 0.1 must not preserve arbitrary old state under a changed record layout merely because field names look similar.
+
+### 19.6 Diagnostics & Runtime Reliability
+
+The minimal compiler diagnoses syntax errors, unknown names, type mismatches, inaccessible fields, invalid mutation, invalid call arguments, incompatible borrows and use after move. Errors identify the source file and location. Complete IDE tooling and a lossless tooling tree are not release blockers for this initial subset.
+
+The VM preserves defined arithmetic semantics, including checked integer overflow and integer division traps. Floating-point arithmetic follows the specified format. Runtime failures report the executing source location and return control to the host rather than corrupting memory. The host pauses or resets gameplay after a trap; partially updated game state is not promised to roll back.
+
+A configurable execution budget and bounded call stack prevent an accidental infinite loop or recursion from hanging or exhausting the host. Budget checks need only cover this VM in 0.1. Native host calls remain responsible for returning promptly.
+
+### 19.7 Deferred Features
+
+The first tiny game does not require:
+
+* Arrays, buffers, maps, pools, slices, stored views, generics or custom iteration. A few individually named record fields can represent the paddles and ball.
+* Tagged unions, pattern matching, `Option`, `Result` or `?` propagation.
+* Closures, stored function values, callbacks, events or subscriptions.
+* Scripts, suspension, asynchronous work, parallel execution or synchronization.
+* Counted owners, arenas, custom destructors or Juan-owned external resources.
+* Macros and derives, including automatic `clone` and `copy`, operator overloading or pipelines.
+* Dynamic string construction, serialization, editor metadata, SIMD or formal verification.
+* State-preserving hot reload, native compilation or a stable independently compiled module ABI.
+
+These are deferred implementation capabilities, not removed design goals. Add them when a concrete game or embedding requirement needs them.
+
+### 19.8 Completion Criteria
+
+Juan 0.1 is usable when a Rust host runs a complete tiny game whose gameplay is written in Juan, with movement, collision, scoring and restart behavior. Input and frame timing cross into Juan correctly, state persists across ordinary frames, and the host renders the result.
+
+The release should also demonstrate that manual cloning creates an independent scalar-record value, moves prevent reuse, scalar assignments copy, read calls preserve ownership, and mutable calls update the original state. Targeted conformance tests should cover those behaviors alongside imports, evaluation order, arithmetic traps and host-interface validation.
+
+Finally, editing valid Juan code should reload and restart the game without reopening the host window; invalid edits should report their errors while the previous game continues. Meeting this scope is the 0.1 finish line, without requiring the rest of the specification first.

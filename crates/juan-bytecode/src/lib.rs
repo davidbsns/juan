@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 pub use juan_ast::SyntaxTree;
 use num_enum::TryFromPrimitive;
 
@@ -47,4 +49,30 @@ impl Chunk {
     pub fn bytes(&self) -> &[u8] {
         &self.bytes
     }
+}
+
+#[derive(Debug)]
+pub enum Type {
+    I32,
+    Unit,
+}
+
+#[derive(Debug)]
+pub struct FunctionSignature {
+    pub parameter_types: Vec<Type>,
+    pub return_type: Type,
+}
+
+#[derive(Debug)]
+pub struct CompiledFunction {
+    pub name: String,
+    pub chunk: Chunk,
+    pub signature: FunctionSignature,
+}
+
+#[derive(Debug)]
+pub struct CompiledModule {
+    pub name: String,
+    pub functions: Vec<CompiledFunction>,
+    pub lookup: HashMap<String, u32>,
 }
