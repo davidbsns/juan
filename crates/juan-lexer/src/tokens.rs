@@ -26,6 +26,8 @@ pub enum TokenKind {
     LBrace,
     RBrace,
     Colon,
+    Equal,
+    FatArrow,
 
     Identifier,
     Str,

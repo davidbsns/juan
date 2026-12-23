@@ -48,21 +48,6 @@ impl<'a> Parser<'a> {
 
         loop {
             match self.current_token.kind {
-                /*TokenKind::Int | TokenKind::LParen | TokenKind::Minus | TokenKind::LBrace => {
-                    let id = self.parse_term()?;
-
-                    if self.current_token.kind == TokenKind::Newline {
-                        self.advance();
-                    } else if self.current_token.kind != TokenKind::Eof {
-                        return Err(ParserError::ExpectedOneOf(
-                            self.current_token.kind,
-                            vec![TokenKind::Newline, TokenKind::Eof],
-                        ));
-                    }
-
-                    self.expr_roots.push(id);
-                    Ok(())
-                }*/
                 TokenKind::Fn => {
                     let decl = self.parse_function()?;
                     functions.push(decl);
@@ -207,6 +192,23 @@ impl<'a> Parser<'a> {
             });
         }
 
+        // Expressional functions
+        if self.current_token.kind == TokenKind::FatArrow {
+            let body = self.parse_expr()?;
+            let (start, len) = self.tree[body].span.unpack::<usize>();
+
+            let (token_start, _) = start_token.span.unpack();
+            let span = Span::new(token_start, start + len);
+
+            return Ok(FunctionDecl {
+                name,
+                span,
+                body,
+                return_type,
+                params,
+            });
+        }
+
         let body = self.parse_block()?;
         let (block_start, block_len) = self.tree[body].span.unpack::<usize>();
 
@@ -220,6 +222,18 @@ impl<'a> Parser<'a> {
             return_type,
             params,
         })
+    }
+
+    fn parse_expr(&mut self) -> Result<NodeId, ParserError> {
+        let old_depth = self.paren_depth;
+        self.paren_depth = 0;
+
+        self.expect(TokenKind::FatArrow)?;
+
+        let node = self.parse_term()?;
+        self.paren_depth = old_depth;
+
+        Ok(node)
     }
 
     fn parse_block(&mut self) -> Result<NodeId, ParserError> {

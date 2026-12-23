@@ -36,6 +36,16 @@ impl<'a> Lexer<'a> {
             b'{' => self.advance(TokenKind::LBrace),
             b'}' => self.advance(TokenKind::RBrace),
             b':' => self.advance(TokenKind::Colon),
+            b'=' => {
+                if self.src.get(self.cursor + 1) != Some(&b'>') {
+                    self.advance(TokenKind::Equal)
+                } else {
+                    let start = self.cursor;
+                    self.cursor += 2;
+
+                    Token::new(TokenKind::FatArrow, Span::new(start, self.cursor))
+                }
+            }
             b'+' => self.advance(TokenKind::Plus),
             b'-' => self.advance(TokenKind::Minus),
             b'*' => self.advance(TokenKind::Star),
