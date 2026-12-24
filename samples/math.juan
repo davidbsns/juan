@@ -1,7 +1,9 @@
 module math
 
 fn main(): bool {
-    if 4 == 3 {
+    let x: i32 = 2
+
+    if x == 2 {
         true
     } else {
         false

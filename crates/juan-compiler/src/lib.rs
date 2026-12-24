@@ -90,10 +90,13 @@ impl Compiler {
             }
 
             let mut function_compiler =
-                FunctionCompiler::new(&module.tree, src, &function_table, &params);
+                FunctionCompiler::new(&module.tree, src, &function_table, params);
             function_compiler.compile_expr(func.body)?;
 
-            let mut chunk = function_compiler.finish();
+            let compiled_body = function_compiler.finish();
+            let mut chunk = compiled_body.chunk;
+            let local_count = compiled_body.local_count;
+
             chunk.write_opcode(Opcode::Return);
 
             let signature = self.resolve_signature(func, src)?;
@@ -104,6 +107,7 @@ impl Compiler {
                 name: name.clone(),
                 chunk,
                 signature,
+                local_count,
             });
         }
 

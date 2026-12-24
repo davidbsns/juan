@@ -10,6 +10,7 @@ pub enum Opcode {
     PushUnit,
     PushBool,
     LoadLocal,
+    StoreLocal,
     Add,
     Sub,
     Mul,
@@ -98,6 +99,7 @@ pub struct CompiledFunction {
     pub name: String,
     pub chunk: Chunk,
     pub signature: FunctionSignature,
+    pub local_count: u32,
 }
 
 #[derive(Debug)]

@@ -29,44 +29,54 @@ pub enum Literal {
 }
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Clone)]
+pub enum Stmt {
+    ExprStmt(ExprId),
+    VariableDecl {
+        name: Span,
+        span: Span,
+        var_type: TypeRef,
+        value: ExprId,
+    },
+}
+
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Clone)]
 pub enum Expr {
     Literal(Literal),
     Identifier,
     BinaryOp {
         op: Op,
-        left: NodeId,
-        right: NodeId,
+        left: ExprId,
+        right: ExprId,
     },
     UnaryOp {
         op: UnaryOp,
-        operand: NodeId,
+        operand: ExprId,
     },
-    // TODO: once statements are in, change NodeId to like a statementid
     Block {
-        statements: Vec<NodeId>,
-        tail: Option<NodeId>,
+        statements: Vec<Stmt>,
+        tail: Option<ExprId>,
     },
     Call {
-        callee: NodeId,
-        args: Vec<NodeId>,
+        callee: ExprId,
+        args: Vec<ExprId>,
     },
     If {
-        condition: NodeId,
-        then_branch: NodeId,
-        else_branch: Option<NodeId>,
+        condition: ExprId,
+        then_branch: ExprId,
+        else_branch: Option<ExprId>,
     },
 }
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Node {
+pub struct ExprNode {
     pub expr: Expr,
     pub span: Span,
 }
 
-pub type SyntaxTree = Arena<Node>;
-pub type NodeId = Idx<Node>;
+pub type SyntaxTree = Arena<ExprNode>;
+pub type ExprId = Idx<ExprNode>;
 
-#[derive(Debug, PartialEq, Eq, Clone)]
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Clone)]
 pub struct TypeRef {
     pub name: Span,
 }
@@ -87,7 +97,7 @@ pub struct ParamDecl {
 pub struct FunctionDecl {
     pub name: Span,
     pub span: Span,
-    pub body: NodeId,
+    pub body: ExprId,
     pub return_type: Option<TypeRef>,
     pub params: Vec<ParamDecl>,
 }

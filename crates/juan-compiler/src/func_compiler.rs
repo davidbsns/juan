@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use juan_ast::{Expr, Literal, NodeId, Op, SyntaxTree, UnaryOp};
+use juan_ast::{Expr, ExprId, Literal, Op, Stmt, SyntaxTree, UnaryOp};
 use juan_bytecode::{Chunk, Opcode};
 
 use crate::{error::CompilerError, func_table::FunctionTable};
@@ -10,7 +10,13 @@ pub(crate) struct FunctionCompiler<'a> {
     ast: &'a SyntaxTree,
     src: &'a str,
     functions: &'a FunctionTable,
-    locals: &'a HashMap<&'a str, u32>,
+    locals: HashMap<&'a str, u32>,
+    next_slot: u32,
+}
+
+pub(crate) struct CompiledBody {
+    pub chunk: Chunk,
+    pub local_count: u32,
 }
 
 impl<'a> FunctionCompiler<'a> {
@@ -18,18 +24,19 @@ impl<'a> FunctionCompiler<'a> {
         ast: &'a SyntaxTree,
         src: &'a str,
         functions: &'a FunctionTable,
-        locals: &'a HashMap<&'a str, u32>,
+        locals: HashMap<&'a str, u32>,
     ) -> Self {
         Self {
             chunk: Chunk::new(),
             ast,
             src,
             functions,
-            locals,
+            locals: locals.clone(),
+            next_slot: locals.len() as u32,
         }
     }
 
-    pub fn compile_expr(&mut self, id: NodeId) -> Result<(), CompilerError> {
+    pub fn compile_expr(&mut self, id: ExprId) -> Result<(), CompilerError> {
         let node = &self.ast[id];
 
         match node.expr.clone() {
@@ -78,9 +85,26 @@ impl<'a> FunctionCompiler<'a> {
             }
 
             Expr::Block { statements, tail } => {
-                for id in statements {
-                    self.compile_expr(id)?;
-                    self.chunk.write_opcode(Opcode::Pop);
+                for stmt in statements {
+                    match stmt {
+                        Stmt::ExprStmt(id) => {
+                            self.compile_expr(id)?;
+                            self.chunk.write_opcode(Opcode::Pop);
+                        }
+                        Stmt::VariableDecl { name, value, .. } => {
+                            self.compile_expr(value)?;
+
+                            let slot = self.next_slot;
+                            let name = name.text(self.src);
+
+                            self.locals.insert(name, slot);
+
+                            self.chunk.write_opcode(Opcode::StoreLocal);
+                            self.chunk.write_u32(slot);
+
+                            self.next_slot += 1;
+                        }
+                    }
                 }
 
                 if let Some(tail) = tail {
@@ -153,13 +177,16 @@ impl<'a> FunctionCompiler<'a> {
         Ok(())
     }
 
-    fn get_func_name(&self, id: NodeId) -> String {
+    fn get_func_name(&self, id: ExprId) -> String {
         let node = &self.ast[id];
 
         node.span.text(self.src).to_string()
     }
 
-    pub fn finish(self) -> Chunk {
-        self.chunk
+    pub fn finish(self) -> CompiledBody {
+        CompiledBody {
+            chunk: self.chunk,
+            local_count: self.locals.len() as u32,
+        }
     }
 }

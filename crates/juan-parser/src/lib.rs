@@ -1,6 +1,6 @@
 use juan_ast::{
-    Expr, FunctionDecl, Literal, ModuleDecl, Node, NodeId, Op, ParamDecl, ParsedModule, SyntaxTree,
-    TypeRef, UnaryOp,
+    Expr, ExprId, ExprNode, FunctionDecl, Literal, ModuleDecl, Op, ParamDecl, ParsedModule, Stmt,
+    SyntaxTree, TypeRef, UnaryOp,
 };
 use juan_lexer::{
     Lexer,
@@ -124,11 +124,11 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn allocate(&mut self, left: NodeId, right: NodeId, op: Op) -> NodeId {
+    fn allocate(&mut self, left: ExprId, right: ExprId, op: Op) -> ExprId {
         let (left_start, _) = self.tree[left].span.unpack();
         let (right_start, len) = self.tree[right].span.unpack::<usize>();
 
-        self.tree.alloc(Node {
+        self.tree.alloc(ExprNode {
             expr: Expr::BinaryOp { op, left, right },
             span: Span::new(left_start, right_start + len),
         })
@@ -225,7 +225,7 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn parse_if(&mut self) -> Result<NodeId, ParserError> {
+    fn parse_if(&mut self) -> Result<ExprId, ParserError> {
         let token = self.expect(TokenKind::If)?;
 
         let (if_start, _) = token.span.unpack();
@@ -246,7 +246,7 @@ impl<'a> Parser<'a> {
         let last = else_branch.unwrap_or(then_branch);
         let (end_start, len) = self.tree[last].span.unpack::<usize>();
 
-        Ok(self.tree.alloc(Node {
+        Ok(self.tree.alloc(ExprNode {
             expr: Expr::If {
                 condition,
                 then_branch,
@@ -256,7 +256,33 @@ impl<'a> Parser<'a> {
         }))
     }
 
-    fn parse_expr(&mut self, in_parens: bool) -> Result<NodeId, ParserError> {
+    fn parse_var(&mut self) -> Result<Stmt, ParserError> {
+        // This function should also be used for const
+        let let_token = self.expect(TokenKind::Let)?;
+        let var_token = self.expect(TokenKind::Identifier)?;
+        self.expect(TokenKind::Colon)?;
+
+        // This should be optional, but not for now
+        let type_token = self.expect(TokenKind::Identifier)?;
+
+        self.expect(TokenKind::Eq)?;
+
+        let value = self.parse_expr(false)?;
+
+        let (start, _) = let_token.span.unpack::<usize>();
+        let (end_start, end_len) = self.tree[value].span.unpack::<usize>();
+
+        Ok(Stmt::VariableDecl {
+            name: var_token.span.clone(),
+            span: Span::new(start, end_start + end_len),
+            value,
+            var_type: TypeRef {
+                name: type_token.span.clone(),
+            },
+        })
+    }
+
+    fn parse_expr(&mut self, in_parens: bool) -> Result<ExprId, ParserError> {
         let previous = self.in_parens;
         self.in_parens = in_parens;
         let result = self.parse_comparison();
@@ -264,7 +290,7 @@ impl<'a> Parser<'a> {
         result
     }
 
-    fn parse_comparison(&mut self) -> Result<NodeId, ParserError> {
+    fn parse_comparison(&mut self) -> Result<ExprId, ParserError> {
         let left = self.parse_term()?;
 
         let op = match self.current_token.kind {
@@ -284,7 +310,7 @@ impl<'a> Parser<'a> {
         Ok(self.allocate(left, right, op))
     }
 
-    fn parse_block(&mut self) -> Result<NodeId, ParserError> {
+    fn parse_block(&mut self) -> Result<ExprId, ParserError> {
         let token = self.expect(TokenKind::LBrace)?;
         let (start, _) = token.span.unpack();
 
@@ -295,19 +321,21 @@ impl<'a> Parser<'a> {
         loop {
             self.skip_newlines();
 
-            if self.current_token.kind == TokenKind::RBrace {
-                break;
-            }
+            match self.current_token.kind {
+                TokenKind::RBrace => break,
+                TokenKind::Eof => {
+                    return Err(ParserError::TokenMismatch(
+                        self.current_token.kind,
+                        TokenKind::RBrace,
+                    ));
+                }
+                TokenKind::Let => statements.push(self.parse_var()?),
 
-            if self.current_token.kind == TokenKind::Eof {
-                return Err(ParserError::TokenMismatch(
-                    self.current_token.kind,
-                    TokenKind::RBrace,
-                ));
+                _ => {
+                    let node = self.parse_expr(false)?;
+                    statements.push(Stmt::ExprStmt(node));
+                }
             }
-
-            let node = self.parse_expr(false)?;
-            statements.push(node);
 
             if !matches!(
                 self.current_token.kind,
@@ -323,15 +351,22 @@ impl<'a> Parser<'a> {
         let brace = self.expect(TokenKind::RBrace)?;
         let (b_start, b_len) = brace.span.unpack::<usize>();
 
-        let tail = statements.pop();
+        let tail = match statements.last() {
+            Some(Stmt::ExprStmt(node)) => Some(*node),
+            _ => None,
+        };
 
-        Ok(self.tree.alloc(Node {
+        if tail.is_some() {
+            statements.pop();
+        }
+
+        Ok(self.tree.alloc(ExprNode {
             expr: Expr::Block { statements, tail },
             span: Span::new(start, b_start + b_len),
         }))
     }
 
-    fn parse_factor(&mut self) -> Result<NodeId, ParserError> {
+    fn parse_factor(&mut self) -> Result<ExprId, ParserError> {
         let mut left = self.parse_unary()?;
 
         loop {
@@ -356,7 +391,7 @@ impl<'a> Parser<'a> {
         Ok(left)
     }
 
-    fn parse_term(&mut self) -> Result<NodeId, ParserError> {
+    fn parse_term(&mut self) -> Result<ExprId, ParserError> {
         let mut left = self.parse_factor()?;
 
         loop {
@@ -380,7 +415,7 @@ impl<'a> Parser<'a> {
         Ok(left)
     }
 
-    fn parse_unary(&mut self) -> Result<NodeId, ParserError> {
+    fn parse_unary(&mut self) -> Result<ExprId, ParserError> {
         let op = match self.current_token.kind {
             TokenKind::Minus => UnaryOp::Neg,
             TokenKind::Bang => UnaryOp::Not,
@@ -394,7 +429,7 @@ impl<'a> Parser<'a> {
         let operand = self.parse_unary()?;
         let (op_start, op_len) = self.tree[operand].span.unpack::<usize>();
 
-        let node = Node {
+        let node = ExprNode {
             expr: Expr::UnaryOp { op, operand },
             span: Span::new(start, op_start + op_len),
         };
@@ -402,7 +437,7 @@ impl<'a> Parser<'a> {
         Ok(self.tree.alloc(node))
     }
 
-    fn parse_postfix(&mut self) -> Result<NodeId, ParserError> {
+    fn parse_postfix(&mut self) -> Result<ExprId, ParserError> {
         let mut current_expr = self.parse_primary()?;
 
         loop {
@@ -435,7 +470,7 @@ impl<'a> Parser<'a> {
 
             let (callee_start, _) = self.tree[current_expr].span.unpack();
 
-            current_expr = self.tree.alloc(Node {
+            current_expr = self.tree.alloc(ExprNode {
                 expr: Expr::Call {
                     callee: current_expr,
                     args,
@@ -445,12 +480,12 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn parse_primary(&mut self) -> Result<NodeId, ParserError> {
+    fn parse_primary(&mut self) -> Result<ExprId, ParserError> {
         match self.current_token.kind {
             TokenKind::Int | TokenKind::True | TokenKind::False => {
                 if let Some(literal) = self.parse_literal_token()? {
                     let span = self.current_token.span;
-                    let idx = self.tree.alloc(Node {
+                    let idx = self.tree.alloc(ExprNode {
                         expr: Expr::Literal(literal),
                         span,
                     });
@@ -489,7 +524,7 @@ impl<'a> Parser<'a> {
                 let (ident_start, ident_len) =
                     self.expect(TokenKind::Identifier)?.span.unpack::<usize>();
 
-                let idx = self.tree.alloc(Node {
+                let idx = self.tree.alloc(ExprNode {
                     expr: Expr::Identifier,
                     span: Span::new(ident_start, ident_start + ident_len),
                 });

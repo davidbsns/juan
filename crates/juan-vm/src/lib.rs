@@ -57,8 +57,17 @@ impl VM {
             return Err(VMError::InvalidFunctionName(func_name.to_string()));
         };
 
+        let Some(function) = module.functions.get(*func_id as usize) else {
+            return Err(VMError::InvalidFunctionName(func_name.to_string()));
+        };
+
         let mut stack = Vec::new();
         let mut call_frames: Vec<CallFrame> = Vec::new();
+
+        let target_len = function.local_count as usize;
+        if stack.len() < target_len {
+            stack.resize(target_len, Value::Unit);
+        }
 
         call_frames.push(CallFrame {
             module_id: *module_id,
@@ -125,6 +134,19 @@ impl VM {
 
                     let module_id = call_frame.module_id;
 
+                    let Some(module) = self.modules.get(module_id as usize) else {
+                        return Err(VMError::InvalidModuleId(module_id));
+                    };
+
+                    let Some(function) = module.functions.get(func_id as usize) else {
+                        return Err(VMError::InvalidFunctionName(func_name.to_string()));
+                    };
+
+                    let target_len = stack_base + function.local_count as usize;
+                    if stack.len() < target_len {
+                        stack.resize(target_len, Value::Unit);
+                    }
+
                     call_frames.push(CallFrame {
                         module_id,
                         function_id: func_id,
@@ -139,6 +161,15 @@ impl VM {
                     let value = stack.get(pos).ok_or(VMError::InvalidSlot(pos))?;
 
                     stack.push(*value);
+                }
+
+                Ok(Opcode::StoreLocal) => {
+                    let id = self.read_u32(&mut call_frame.ip, bytes)?;
+                    let pos = call_frame.stack_base + id as usize;
+                    let value = stack.pop().ok_or(VMError::StackUnderflow)?;
+                    let slot = stack.get_mut(pos).ok_or(VMError::InvalidSlot(pos))?;
+
+                    *slot = value;
                 }
 
                 Ok(Opcode::Pop) => {

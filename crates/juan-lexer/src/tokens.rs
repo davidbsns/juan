@@ -20,6 +20,8 @@ pub enum TokenKind {
     Import,
     If,
     Else,
+    Let,
+    Mut,
 
     Dot,
     Comma,
@@ -76,5 +78,7 @@ pub static KEYWORDS: phf::Map<&'static [u8], TokenKind> = phf_map! {
     b"if" => TokenKind::If,
     b"else" => TokenKind::Else,
     b"true" => TokenKind::True,
-    b"false" => TokenKind::False
+    b"false" => TokenKind::False,
+    b"let" => TokenKind::Let,
+    b"mut" => TokenKind::Mut
 };
