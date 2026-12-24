@@ -10,7 +10,7 @@ pub(crate) struct FunctionCompiler<'a> {
     ast: &'a SyntaxTree,
     src: &'a str,
     functions: &'a FunctionTable,
-    locals: HashMap<&'a str, u32>,
+    scopes: Vec<HashMap<&'a str, u32>>,
     next_slot: u32,
 }
 
@@ -31,7 +31,7 @@ impl<'a> FunctionCompiler<'a> {
             ast,
             src,
             functions,
-            locals: locals.clone(),
+            scopes: vec![locals.clone()],
             next_slot: locals.len() as u32,
         }
     }
@@ -85,6 +85,7 @@ impl<'a> FunctionCompiler<'a> {
             }
 
             Expr::Block { statements, tail } => {
+                self.scopes.push(HashMap::new());
                 for stmt in statements {
                     match stmt {
                         Stmt::ExprStmt(id) => {
@@ -97,7 +98,13 @@ impl<'a> FunctionCompiler<'a> {
                             let slot = self.next_slot;
                             let name = name.text(self.src);
 
-                            self.locals.insert(name, slot);
+                            let scope = self.scopes.last_mut().unwrap();
+
+                            if scope.contains_key(name) {
+                                return Err(CompilerError::DuplicateVariableName(name.to_string()));
+                            }
+
+                            scope.insert(name, slot);
 
                             self.chunk.write_opcode(Opcode::StoreLocal);
                             self.chunk.write_u32(slot);
@@ -112,6 +119,7 @@ impl<'a> FunctionCompiler<'a> {
                 } else {
                     self.chunk.write_opcode(Opcode::PushUnit);
                 }
+                self.scopes.pop();
             }
 
             Expr::If {
@@ -143,10 +151,16 @@ impl<'a> FunctionCompiler<'a> {
                 let ident_name = &self.src[name_start..name_start + name_len];
 
                 // TODO: error handling
-                let param_id = self.locals[ident_name];
+                let slot = self
+                    .scopes
+                    .iter()
+                    .rev()
+                    .find_map(|scope| scope.get(ident_name))
+                    .copied()
+                    .ok_or(CompilerError::InvalidIdentifier(ident_name.to_string()))?;
 
                 self.chunk.write_opcode(Opcode::LoadLocal);
-                self.chunk.write_u32(param_id);
+                self.chunk.write_u32(slot);
             }
 
             // TODO: this currently only works for same-module calls
@@ -186,7 +200,7 @@ impl<'a> FunctionCompiler<'a> {
     pub fn finish(self) -> CompiledBody {
         CompiledBody {
             chunk: self.chunk,
-            local_count: self.locals.len() as u32,
+            local_count: self.next_slot,
         }
     }
 }

@@ -11,6 +11,12 @@ pub enum CompilerError {
     #[error("Duplicate Function name: {0}")]
     DuplicateFunctionName(String),
 
+    #[error("Duplicate Variable name: {0}")]
+    DuplicateVariableName(String),
+
+    #[error("Invalid Identifier: {0}")]
+    InvalidIdentifier(String),
+
     #[error("Function {0} doesn't exist!")]
     NonExistentFunction(String),
 
