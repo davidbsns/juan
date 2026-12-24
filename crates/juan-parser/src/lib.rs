@@ -20,23 +20,24 @@ pub struct Parser<'a> {
 }
 
 impl<'a> Parser<'a> {
-    pub fn new(lexer: &'a mut Lexer<'a>) -> Self {
-        let current_token = lexer.next_token();
+    pub fn new(lexer: &'a mut Lexer<'a>) -> Result<Self, ParserError> {
+        let current_token = lexer.next_token()?;
 
-        Self {
+        Ok(Self {
             lexer,
             current_token,
             tree: SyntaxTree::new(),
             in_parens: false,
-        }
+        })
     }
 
     pub fn parse(mut self) -> Result<ParsedModule, ParserError> {
+        self.skip_newlines()?;
         let decl = self.parse_module()?;
 
         // TODO: make .expect handle clean ergonomics with slices
         if matches!(self.current_token.kind, TokenKind::Newline | TokenKind::Eof) {
-            self.advance();
+            self.advance()?;
         } else {
             return Err(ParserError::ExpectedOneOf(
                 self.current_token.kind,
@@ -51,23 +52,14 @@ impl<'a> Parser<'a> {
                 TokenKind::Fn => {
                     let decl = self.parse_function()?;
                     functions.push(decl);
-
-                    Ok(())
                 }
 
-                TokenKind::Newline => {
-                    self.advance();
-                    continue;
-                }
+                TokenKind::Newline => self.advance()?,
 
                 TokenKind::Eof => break,
 
-                _ => {
-                    return Err(ParserError::UnexpectedToken(
-                        self.current_token.kind.clone(),
-                    ));
-                }
-            }?;
+                kind => return Err(ParserError::UnexpectedToken(kind)),
+            }
         }
 
         Ok(ParsedModule {
@@ -77,8 +69,9 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn advance(&mut self) {
-        self.current_token = self.lexer.next_token();
+    fn advance(&mut self) -> Result<(), ParserError> {
+        self.current_token = self.lexer.next_token()?;
+        Ok(())
     }
 
     fn expect(&mut self, kind: TokenKind) -> Result<Token, ParserError> {
@@ -87,19 +80,21 @@ impl<'a> Parser<'a> {
             return Err(ParserError::TokenMismatch(token.kind, kind));
         }
 
-        self.advance();
+        self.advance()?;
 
         Ok(token)
     }
 
-    fn skip_newlines(&mut self) {
+    fn skip_newlines(&mut self) -> Result<(), ParserError> {
         loop {
             if self.current_token.kind == TokenKind::Newline {
-                self.advance();
+                self.advance()?;
             } else {
                 break;
             }
         }
+
+        Ok(())
     }
 
     fn parse_module(&mut self) -> Result<ModuleDecl, ParserError> {
@@ -111,7 +106,7 @@ impl<'a> Parser<'a> {
         let mut end = start + len;
 
         while self.current_token.kind == TokenKind::Dot {
-            self.advance();
+            self.advance()?;
 
             let token = self.expect(TokenKind::Identifier)?;
 
@@ -145,19 +140,19 @@ impl<'a> Parser<'a> {
         let mut params = vec![];
 
         self.expect(TokenKind::LParen)?;
-        self.skip_newlines();
+        self.skip_newlines()?;
 
         while self.current_token.kind == TokenKind::Identifier {
             let param_token = self.expect(TokenKind::Identifier)?;
-            self.skip_newlines();
+            self.skip_newlines()?;
 
             let (start, _) = param_token.span.unpack();
 
             self.expect(TokenKind::Colon)?;
-            self.skip_newlines();
+            self.skip_newlines()?;
 
             let type_token = self.expect(TokenKind::Identifier)?;
-            self.skip_newlines();
+            self.skip_newlines()?;
 
             let (type_start, type_len) = type_token.span.unpack::<usize>();
 
@@ -172,9 +167,9 @@ impl<'a> Parser<'a> {
             params.push(param);
 
             if self.current_token.kind != TokenKind::RParen {
-                self.skip_newlines();
+                self.skip_newlines()?;
                 self.expect(TokenKind::Comma)?;
-                self.skip_newlines();
+                self.skip_newlines()?;
             }
         }
 
@@ -183,7 +178,7 @@ impl<'a> Parser<'a> {
         let mut return_type = None;
 
         if self.current_token.kind == TokenKind::Colon {
-            self.advance();
+            self.advance()?;
 
             let type_token = self.expect(TokenKind::Identifier)?;
             return_type = Some(TypeRef {
@@ -234,7 +229,7 @@ impl<'a> Parser<'a> {
         let then_branch = self.parse_block()?;
 
         let else_branch = if self.current_token.kind == TokenKind::Else {
-            self.advance();
+            self.advance()?;
             Some(match self.current_token.kind {
                 TokenKind::If => self.parse_if()?,
                 _ => self.parse_block()?,
@@ -303,7 +298,7 @@ impl<'a> Parser<'a> {
             _ => return Ok(left),
         };
 
-        self.advance();
+        self.advance()?;
 
         let right = self.parse_term()?;
 
@@ -314,12 +309,12 @@ impl<'a> Parser<'a> {
         let token = self.expect(TokenKind::LBrace)?;
         let (start, _) = token.span.unpack();
 
-        self.skip_newlines();
+        self.skip_newlines()?;
 
         let mut statements = vec![];
 
         loop {
-            self.skip_newlines();
+            self.skip_newlines()?;
 
             match self.current_token.kind {
                 TokenKind::RBrace => break,
@@ -371,7 +366,7 @@ impl<'a> Parser<'a> {
 
         loop {
             if self.in_parens {
-                self.skip_newlines();
+                self.skip_newlines()?;
             }
 
             let op = match self.current_token.kind {
@@ -381,8 +376,8 @@ impl<'a> Parser<'a> {
                 _ => break,
             };
 
-            self.advance();
-            self.skip_newlines();
+            self.advance()?;
+            self.skip_newlines()?;
 
             let right = self.parse_unary()?;
             left = self.allocate(left, right, op);
@@ -396,7 +391,7 @@ impl<'a> Parser<'a> {
 
         loop {
             if self.in_parens {
-                self.skip_newlines();
+                self.skip_newlines()?;
             }
 
             let op = match self.current_token.kind {
@@ -405,8 +400,8 @@ impl<'a> Parser<'a> {
                 _ => break,
             };
 
-            self.advance();
-            self.skip_newlines();
+            self.advance()?;
+            self.skip_newlines()?;
 
             let right = self.parse_factor()?;
             left = self.allocate(left, right, op);
@@ -423,8 +418,8 @@ impl<'a> Parser<'a> {
         };
 
         let (start, _) = self.current_token.span.unpack();
-        self.advance();
-        self.skip_newlines();
+        self.advance()?;
+        self.skip_newlines()?;
 
         let operand = self.parse_unary()?;
         let (op_start, op_len) = self.tree[operand].span.unpack::<usize>();
@@ -442,7 +437,7 @@ impl<'a> Parser<'a> {
 
         loop {
             if self.in_parens {
-                self.skip_newlines();
+                self.skip_newlines()?;
             }
 
             if self.current_token.kind != TokenKind::LParen {
@@ -450,21 +445,21 @@ impl<'a> Parser<'a> {
             }
 
             self.expect(TokenKind::LParen)?;
-            self.skip_newlines();
+            self.skip_newlines()?;
 
             let mut args = vec![];
             while self.current_token.kind != TokenKind::RParen {
                 let arg = self.parse_expr(true)?;
                 args.push(arg);
 
-                self.skip_newlines();
+                self.skip_newlines()?;
                 if self.current_token.kind != TokenKind::RParen {
                     self.expect(TokenKind::Comma)?;
                 }
-                self.skip_newlines();
+                self.skip_newlines()?;
             }
 
-            self.skip_newlines();
+            self.skip_newlines()?;
 
             let (r_start, r_len) = self.expect(TokenKind::RParen)?.span.unpack::<usize>();
 
@@ -490,7 +485,7 @@ impl<'a> Parser<'a> {
                         span,
                     });
 
-                    self.advance();
+                    self.advance()?;
                     return Ok(idx);
                 } else {
                     return Err(ParserError::InvalidLiteralToken);
@@ -498,8 +493,8 @@ impl<'a> Parser<'a> {
             }
 
             TokenKind::LParen => {
-                self.advance();
-                self.skip_newlines();
+                self.advance()?;
+                self.skip_newlines()?;
 
                 let idx = self.parse_expr(true)?;
                 self.expect(TokenKind::RParen)?;

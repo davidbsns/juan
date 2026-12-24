@@ -15,7 +15,7 @@ fn run() -> Result<(), JuanError> {
     let input = fs::read_to_string(path).expect("Invalid input");
 
     let mut lexer = Lexer::new(input.as_str());
-    let module = Parser::new(&mut lexer).parse()?;
+    let module = Parser::new(&mut lexer)?.parse()?;
 
     let compiler = Compiler::new();
 

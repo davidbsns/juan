@@ -10,7 +10,7 @@ pub mod error;
 
 pub fn compile(input: &str) -> Result<CompiledModule, JuanError> {
     let mut lexer = Lexer::new(input);
-    let module = Parser::new(&mut lexer).parse()?;
+    let module = Parser::new(&mut lexer)?.parse()?;
 
     let compiler = Compiler::new();
 

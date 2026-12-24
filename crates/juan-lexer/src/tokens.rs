@@ -42,7 +42,6 @@ pub enum TokenKind {
 
     Identifier,
     Str,
-    UnterminatedStr,
     Int,
     Float,
     True,

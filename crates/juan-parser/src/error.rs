@@ -1,4 +1,4 @@
-use juan_lexer::tokens::TokenKind;
+use juan_lexer::{error::LexerError, tokens::TokenKind};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -20,4 +20,7 @@ pub enum ParserError {
 
     #[error("Invalid Literal Token")]
     InvalidLiteralToken,
+
+    #[error("Lexer Error: {0}")]
+    Lexer(#[from] LexerError),
 }

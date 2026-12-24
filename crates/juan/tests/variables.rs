@@ -1,6 +1,103 @@
-use crate::common::run;
+use juan_compiler::error::CompilerError;
+use juan_lang::{Value, error::JuanError};
+use juan_lexer::tokens::TokenKind;
+use juan_parser::error::ParserError;
+use juan_vm::error::VMError;
 
 mod common;
+use common::run;
+
+fn run_body(body: &str, return_type: &str) -> Result<Value, JuanError> {
+    run(&format!(
+        "module test\nfn main(): {return_type} {{\n{body}\n}}"
+    ))
+}
+
+#[track_caller]
+fn assert_i32(body: &str, expected: i32) {
+    let value = run_body(body, "i32").unwrap_or_else(|e| panic!("{body}\n{e}"));
+    assert_eq!(value, Value::I32(expected), "{body}");
+}
+
+#[test]
+fn literal_initializers_preserve_type_and_value() {
+    for (body, ty, expected) in [
+        ("let x: i32 = 42\nx", "i32", Value::I32(42)),
+        ("let flag: bool = true\nflag", "bool", Value::Bool(true)),
+        ("let flag: bool = false\nflag", "bool", Value::Bool(false)),
+    ] {
+        let value = run_body(body, ty).unwrap_or_else(|e| panic!("{body}\n{e}"));
+        assert_eq!(value, expected, "{body}");
+    }
+}
+
+#[test]
+fn initializer_can_read_earlier_locals() {
+    assert_i32(
+        "let x: i32 = -3
+         let y: i32 = x * 4
+         let z: i32 = y - x
+         z + y + x",
+        -24,
+    );
+}
+
+#[test]
+fn repeated_reads_do_not_consume_a_local() {
+    assert_i32("let x: i32 = 5\nx\nx * x + x", 30);
+}
+
+#[test]
+fn similar_names_are_distinct() {
+    assert_i32(
+        "let x: i32 = 1
+         let X: i32 = 2
+         let x_2: i32 = 3
+         let letter: i32 = 4
+         x * 1000 + X * 100 + x_2 * 10 + letter",
+        1234,
+    );
+}
+
+#[test]
+fn comparison_result_can_control_a_branch() {
+    assert_i32(
+        "let n: i32 = 7
+         let small: bool = n < 5
+         if !small { n } else { 0 }",
+        7,
+    );
+}
+
+#[test]
+fn initializer_can_span_lines_inside_parentheses() {
+    assert_i32("let n: i32 = (\n 2\n + 3 * 4\n)\nn", 14);
+}
+
+#[test]
+fn declaration_accepts_crlf_and_blank_lines() {
+    assert_i32("let x:i32=2\r\n\r\nlet y:i32=x+1\r\ny", 3);
+}
+
+#[test]
+fn unused_initializer_still_runs() {
+    let result = run_body("let unused: i32 = 1 / 0\n42", "i32");
+    assert!(matches!(
+        result,
+        Err(JuanError::VM(VMError::DivisionByZero))
+    ));
+}
+
+#[test]
+fn local_indices_survive_the_u8_boundary() {
+    // Keep the whole function within the current 4095-byte span limit.
+    let mut body = String::new();
+    for i in 0..255 {
+        body.push_str(&format!("let v{i}:i32=1\n"));
+    }
+    body.push_str("let v255:i32=2\nlet v256:i32=3\nv0 * 100 + v255 * 10 + v256");
+    assert_i32(&body, 123);
+}
 
 #[test]
 fn duplicate_variable_is_rejected() {
@@ -14,5 +111,67 @@ fn duplicate_variable_is_rejected() {
         }
     "#);
 
-    assert!(result.is_err());
+    assert!(matches!(
+        result,
+        Err(JuanError::Compiler(CompilerError::DuplicateVariableName(s))) if s == "x"
+    ));
+}
+
+#[test]
+fn reads_require_an_existing_binding() {
+    for (body, expected) in [
+        ("missing", "missing"),
+        ("let x: i32 = x + 1\nx", "x"),
+        ("let x: i32 = y\nlet y: i32 = 2\nx", "y"),
+    ] {
+        match run_body(body, "i32") {
+            Err(JuanError::Compiler(CompilerError::InvalidIdentifier(name))) => {
+                assert_eq!(name, expected, "{body}")
+            }
+            other => panic!("{body}\nexpected unknown identifier {expected}, got {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn malformed_declarations_report_the_unexpected_and_required_tokens() {
+    use TokenKind::{Colon, Eq, Identifier, If, Int, True};
+    for (body, found, required) in [
+        ("let : i32 = 1\n0", Colon, Identifier),
+        ("let true: i32 = 1\n0", True, Identifier),
+        ("let if: i32 = 1\n0", If, Identifier),
+        ("let 123: i32 = 1\n0", Int, Identifier),
+        ("let x: = 1\nx", Eq, Identifier),
+        ("let x: i32 1\nx", Int, Eq),
+    ] {
+        match run_body(body, "i32") {
+            Err(JuanError::Parser(ParserError::TokenMismatch(actual, expected))) => {
+                assert_eq!((actual, expected), (found, required), "{body}")
+            }
+            other => panic!("{body}\nexpected token mismatch, got {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn missing_initializer_is_rejected() {
+    let result = run("module test\nfn main(): i32 { let x: i32 = }");
+    assert!(matches!(
+        result,
+        Err(JuanError::Parser(ParserError::UnexpectedToken(
+            TokenKind::RBrace
+        )))
+    ));
+}
+
+#[test]
+fn adjacent_declarations_need_a_separator() {
+    let result = run_body("let x: i32 = 1 let y: i32 = 2\ny", "i32");
+    assert!(matches!(
+        result,
+        Err(JuanError::Parser(ParserError::ExpectedOneOf(
+            TokenKind::Let,
+            _
+        )))
+    ));
 }

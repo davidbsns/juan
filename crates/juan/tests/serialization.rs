@@ -1,0 +1,119 @@
+use juan_bytecode::{CompiledModule, Type, error::DecodeError};
+use juan_lang::{VM, Value, compile};
+
+const SOURCE: &str = "module example
+    fn main(): i32 => choose(3, false)
+    fn choose(n: i32, positive: bool): i32 {
+        let squared: i32 = n * n
+        if positive { squared } else { -squared }
+    }
+    fn flag(): bool => true
+    fn empty() {}";
+
+fn round_trip(source: &str) -> CompiledModule {
+    let bytes = compile(source).unwrap().to_bytes().unwrap();
+    CompiledModule::from_bytes(&bytes).unwrap()
+}
+
+#[test]
+fn decoded_functions_keep_their_order_names_slots_and_instructions() {
+    let original = compile(SOURCE).unwrap();
+    let decoded = CompiledModule::from_bytes(&original.to_bytes().unwrap()).unwrap();
+    assert_eq!(decoded.name, original.name);
+    assert_eq!(decoded.lookup, original.lookup);
+    assert_eq!(decoded.functions.len(), original.functions.len());
+    for (before, after) in original.functions.iter().zip(&decoded.functions) {
+        assert_eq!(after.name, before.name);
+        assert_eq!(after.local_count, before.local_count);
+        assert_eq!(after.chunk.bytes(), before.chunk.bytes());
+    }
+}
+
+#[test]
+fn decoded_signatures_preserve_parameter_order_and_return_types() {
+    let module = round_trip(SOURCE);
+    let signature = &module.functions[module.lookup["choose"] as usize].signature;
+    assert!(matches!(
+        signature.parameter_types.as_slice(),
+        [Type::I32, Type::Bool]
+    ));
+    assert!(matches!(signature.return_type, Type::I32));
+    let flag = &module.functions[module.lookup["flag"] as usize].signature;
+    assert!(flag.parameter_types.is_empty());
+    assert!(matches!(flag.return_type, Type::Bool));
+    assert!(matches!(
+        module.functions[module.lookup["empty"] as usize]
+            .signature
+            .return_type,
+        Type::Unit
+    ));
+}
+
+#[test]
+fn decoded_module_runs_by_name_in_a_fresh_vm() {
+    let mut vm = VM::new();
+    vm.load(round_trip(SOURCE)).unwrap();
+    for (name, expected) in [
+        ("main", Value::I32(-9)),
+        ("flag", Value::Bool(true)),
+        ("empty", Value::Unit),
+    ] {
+        assert_eq!(vm.call(format!("example.{name}")).unwrap(), expected);
+    }
+}
+
+#[test]
+fn decoded_recursive_calls_use_their_own_modules_ids() {
+    let mut vm = VM::new();
+    vm.load(round_trip("module other\nfn main(): i32 => 99"))
+        .unwrap();
+    vm.load(round_trip(
+        "module game.math
+        fn sum(n: i32): i32 => if n == 0 { 0 } else { n + sum(n - 1) }
+        fn main(): i32 => sum(6)",
+    ))
+    .unwrap();
+    assert_eq!(vm.call("game.math.main".into()).unwrap(), Value::I32(21));
+    assert_eq!(vm.call("other.main".into()).unwrap(), Value::I32(99));
+}
+
+#[test]
+fn repeated_round_trips_produce_stable_bytes() {
+    let bytes = compile(SOURCE).unwrap().to_bytes().unwrap();
+    let decoded = CompiledModule::from_bytes(&bytes).unwrap();
+    assert_eq!(decoded.to_bytes().unwrap(), bytes);
+}
+
+#[test]
+fn bad_magic_rejects_an_otherwise_valid_module() {
+    let mut bytes = compile(SOURCE).unwrap().to_bytes().unwrap();
+    bytes[0] ^= 1;
+    assert!(matches!(
+        CompiledModule::from_bytes(&bytes),
+        Err(DecodeError::InvalidHeader)
+    ));
+}
+
+#[test]
+fn unsupported_format_reports_the_encoded_version() {
+    let mut bytes = compile(SOURCE).unwrap().to_bytes().unwrap();
+    let start = b"JUAN".len();
+    bytes[start..start + 2].copy_from_slice(&0x1234u16.to_le_bytes());
+    assert!(matches!(
+        CompiledModule::from_bytes(&bytes),
+        Err(DecodeError::UnsupportedVersion(0x1234))
+    ));
+}
+
+#[test]
+fn every_truncated_prefix_of_a_real_module_is_rejected() {
+    let bytes = compile(SOURCE).unwrap().to_bytes().unwrap();
+    let header_len = b"JUAN".len() + size_of::<u16>();
+    for end in 0..bytes.len() {
+        match CompiledModule::from_bytes(&bytes[..end]) {
+            Err(DecodeError::InvalidHeader) if end < header_len => (),
+            Err(DecodeError::Postcard(_)) if end >= header_len => (),
+            other => panic!("unexpected result for {end} bytes: {other:?}"),
+        }
+    }
+}
