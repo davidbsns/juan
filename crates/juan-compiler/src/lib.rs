@@ -1,4 +1,4 @@
-use std::{collections::HashMap, fs};
+use std::collections::HashMap;
 
 use juan_ast::{FunctionDecl, ParsedModule, TypeRef};
 use juan_bytecode::{CompiledFunction, CompiledModule, FunctionSignature, Opcode, Type};
@@ -14,20 +14,6 @@ pub struct Compiler;
 impl Compiler {
     pub fn new() -> Self {
         Self
-    }
-
-    pub fn emit(&self, module: &CompiledModule) -> Result<(), CompilerError> {
-        fs::create_dir_all(".jbin")?;
-
-        for func in module.functions.iter() {
-            // is this expensive?
-            let chunk = func.chunk.clone();
-
-            // TODO: make it create subdirectories based on the submodules (game.player -> game/player.jbin)
-            fs::write(format!("./.jbin/{}.jbin", module.name), chunk.bytes())?;
-        }
-
-        Ok(())
     }
 
     fn resolve_type(&self, type_ref: &TypeRef, src: &str) -> Result<Type, CompilerError> {

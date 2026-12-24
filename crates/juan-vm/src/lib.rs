@@ -11,7 +11,7 @@ pub struct VM {
 
 mod call_frame;
 pub mod error;
-mod value;
+pub mod value;
 mod vm_module;
 
 impl VM {

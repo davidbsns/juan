@@ -6,9 +6,9 @@ use juan_lexer::Lexer;
 use juan_parser::Parser;
 use juan_vm::VM;
 
-use crate::error::JuanError;
-
 mod error;
+
+use crate::error::JuanError;
 
 fn run() -> Result<(), JuanError> {
     let path = Path::new("./samples/math.juan");
@@ -20,7 +20,6 @@ fn run() -> Result<(), JuanError> {
     let compiler = Compiler::new();
 
     let module = compiler.compile(&module, input.as_str())?;
-    compiler.emit(&module)?;
 
     let mut vm = VM::new();
     vm.load(module)?;

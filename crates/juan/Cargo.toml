@@ -16,4 +16,5 @@ juan-lexer.workspace = true
 juan-parser.workspace = true
 juan-compiler.workspace = true
 juan-vm.workspace = true
+juan-bytecode.workspace = true
 thiserror.workspace = true
