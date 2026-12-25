@@ -127,16 +127,15 @@ impl<'a> Parser<'a> {
 
         let token = self.expect(TokenKind::Identifier)?;
 
-        let (start, len) = token.span.unpack();
-        let mut end = start + len;
+        let start = token.span.start();
+        let mut end = token.span.end();
 
         while self.current_token.kind == TokenKind::Dot {
             self.advance()?;
 
             let token = self.expect(TokenKind::Identifier)?;
 
-            let (start_offset, len_offset) = token.span.unpack::<usize>();
-            end = start_offset + len_offset;
+            end = token.span.end();
         }
 
         Ok(ModuleDecl {
@@ -145,12 +144,12 @@ impl<'a> Parser<'a> {
     }
 
     fn allocate(&mut self, left: ExprId, right: ExprId, op: Op) -> ExprId {
-        let (left_start, _) = self.tree[left].span.unpack();
-        let (right_start, len) = self.tree[right].span.unpack::<usize>();
+        let start = self.tree[left].span.start();
+        let end = self.tree[right].span.end();
 
         self.tree.alloc(ExprNode {
             expr: Expr::BinaryOp { op, left, right },
-            span: Span::new(left_start, right_start + len),
+            span: Span::new(start, end),
         })
     }
 
@@ -158,9 +157,7 @@ impl<'a> Parser<'a> {
         let start_token = self.expect(TokenKind::Fn)?;
 
         let ident_token = self.expect(TokenKind::Identifier)?;
-        let (ident_start, ident_len) = ident_token.span.unpack();
-
-        let name = Span::new(ident_start, ident_start + ident_len);
+        let name = ident_token.span.clone();
 
         let mut params = vec![];
 
@@ -171,7 +168,7 @@ impl<'a> Parser<'a> {
             let param_token = self.expect(TokenKind::Identifier)?;
             self.skip_newlines()?;
 
-            let (start, _) = param_token.span.unpack();
+            let start = param_token.span.start();
 
             self.expect(TokenKind::Colon)?;
             self.skip_newlines()?;
@@ -179,11 +176,11 @@ impl<'a> Parser<'a> {
             let type_token = self.expect(TokenKind::Identifier)?;
             self.skip_newlines()?;
 
-            let (type_start, type_len) = type_token.span.unpack::<usize>();
+            let type_end = type_token.span.end();
 
             let param = ParamDecl {
                 name: param_token.span.clone(),
-                span: Span::new(start, type_start + type_len),
+                span: Span::new(start, type_end),
                 ty: TypeRef {
                     name: type_token.span.clone(),
                 },
@@ -218,10 +215,10 @@ impl<'a> Parser<'a> {
             self.expect(TokenKind::FatArrow)?;
 
             let body = self.parse_expr(false)?;
-            let (start, len) = self.tree[body].span.unpack::<usize>();
+            let body_end = self.tree[body].span.end();
 
-            let (token_start, _) = start_token.span.unpack();
-            let span = Span::new(token_start, start + len);
+            let token_start = start_token.span.start();
+            let span = Span::new(token_start, body_end);
 
             return Ok(FunctionDecl {
                 name,
@@ -233,10 +230,10 @@ impl<'a> Parser<'a> {
         }
 
         let body = self.parse_block()?;
-        let (block_start, block_len) = self.tree[body].span.unpack::<usize>();
+        let block_end = self.tree[body].span.end();
+        let start = start_token.span.start();
 
-        let (start, _) = start_token.span.unpack();
-        let span = Span::new(start, block_start + block_len);
+        let span = Span::new(start, block_end);
 
         Ok(FunctionDecl {
             name,
@@ -250,7 +247,7 @@ impl<'a> Parser<'a> {
     fn parse_if(&mut self) -> ParseResult<ExprId> {
         let token = self.expect(TokenKind::If)?;
 
-        let (if_start, _) = token.span.unpack();
+        let if_start = token.span.start();
 
         let condition = self.parse_expr(false)?;
         let then_branch = self.parse_block()?;
@@ -266,7 +263,7 @@ impl<'a> Parser<'a> {
         };
 
         let last = else_branch.unwrap_or(then_branch);
-        let (end_start, len) = self.tree[last].span.unpack::<usize>();
+        let end = self.tree[last].span.end();
 
         Ok(self.tree.alloc(ExprNode {
             expr: Expr::If {
@@ -274,7 +271,7 @@ impl<'a> Parser<'a> {
                 then_branch,
                 else_branch,
             },
-            span: Span::new(if_start, end_start + len),
+            span: Span::new(if_start, end),
         }))
     }
 
@@ -297,12 +294,12 @@ impl<'a> Parser<'a> {
         }
         let value = self.parse_expr(false)?;
 
-        let (start, _) = let_token.span.unpack::<usize>();
-        let (end_start, end_len) = self.tree[value].span.unpack::<usize>();
+        let start = let_token.span.start();
+        let end = self.tree[value].span.end();
 
         Ok(Stmt::VariableDecl {
             name: var_token.span.clone(),
-            span: Span::new(start, end_start + end_len),
+            span: Span::new(start, end),
             value,
             var_type: TypeRef {
                 name: type_token.span.clone(),
@@ -349,7 +346,7 @@ impl<'a> Parser<'a> {
 
     fn parse_block(&mut self) -> ParseResult<ExprId> {
         let token = self.expect(TokenKind::LBrace)?;
-        let (start, _) = token.span.unpack();
+        let start = token.span.start();
 
         self.skip_newlines()?;
 
@@ -382,7 +379,6 @@ impl<'a> Parser<'a> {
         }
 
         let brace = self.expect(TokenKind::RBrace)?;
-        let (b_start, b_len) = brace.span.unpack::<usize>();
 
         let tail = match statements.last() {
             Some(Stmt::ExprStmt(node)) => Some(*node),
@@ -395,7 +391,7 @@ impl<'a> Parser<'a> {
 
         Ok(self.tree.alloc(ExprNode {
             expr: Expr::Block { statements, tail },
-            span: Span::new(start, b_start + b_len),
+            span: Span::new(start, brace.span.end()),
         }))
     }
 
@@ -455,16 +451,16 @@ impl<'a> Parser<'a> {
             _ => return self.parse_postfix(),
         };
 
-        let (start, _) = self.current_token.span.unpack();
+        let start = self.current_token.span.start();
         self.advance()?;
         self.skip_newlines()?;
 
         let operand = self.parse_unary()?;
-        let (op_start, op_len) = self.tree[operand].span.unpack::<usize>();
+        let op_end = self.tree[operand].span.end();
 
         let node = ExprNode {
             expr: Expr::UnaryOp { op, operand },
-            span: Span::new(start, op_start + op_len),
+            span: Span::new(start, op_end),
         };
 
         Ok(self.tree.alloc(node))
@@ -501,16 +497,15 @@ impl<'a> Parser<'a> {
 
             self.skip_newlines()?;
 
-            let (r_start, r_len) = self.expect(TokenKind::RParen)?.span.unpack::<usize>();
-
-            let (callee_start, _) = self.tree[current_expr].span.unpack();
+            let callee_start = self.tree[current_expr].span.start();
+            let paren_end = self.expect(TokenKind::RParen)?.span.end();
 
             current_expr = self.tree.alloc(ExprNode {
                 expr: Expr::Call {
                     callee: current_expr,
                     args,
                 },
-                span: Span::new(callee_start, r_start + r_len),
+                span: Span::new(callee_start, paren_end),
             })
         }
     }
@@ -559,12 +554,11 @@ impl<'a> Parser<'a> {
 
             TokenKind::Identifier => {
                 // TODO: might delegate this into a parse_identifier function for consistency
-                let (ident_start, ident_len) =
-                    self.expect(TokenKind::Identifier)?.span.unpack::<usize>();
+                let range = self.expect(TokenKind::Identifier)?.span.range();
 
                 let idx = self.tree.alloc(ExprNode {
                     expr: Expr::Identifier,
-                    span: Span::new(ident_start, ident_start + ident_len),
+                    span: Span::new(range.start, range.end),
                 });
 
                 Ok(idx)
@@ -576,8 +570,7 @@ impl<'a> Parser<'a> {
 
     #[inline]
     fn current_bytes(&self) -> &[u8] {
-        let (start, len) = self.current_token.span.unpack();
-        &self.lexer.src[start..start + len]
+        &self.lexer.src[self.current_token.span.range()]
     }
 
     #[inline]

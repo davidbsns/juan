@@ -17,11 +17,7 @@ pub fn run(input: &str) -> Result<Value, JuanError> {
 pub fn parser_error(source: &str, offset: usize, text: &str) -> juan_parser::error::ParserError {
     match compile(source) {
         Err(JuanError::Parser(error)) => {
-            assert_eq!(
-                error.span.unpack::<usize>(),
-                (offset, text.len()),
-                "{source}"
-            );
+            assert_eq!(error.span.range(), offset..offset + text.len(), "{source}");
             assert_eq!(error.span.text(source), text, "{source}");
             error.kind
         }
@@ -38,11 +34,7 @@ pub fn compiler_error(
 ) -> juan_compiler::error::CompilerError {
     match compile(source) {
         Err(JuanError::Compiler(error)) => {
-            assert_eq!(
-                error.span.unpack::<usize>(),
-                (offset, text.len()),
-                "{source}"
-            );
+            assert_eq!(error.span.range(), offset..offset + text.len(), "{source}");
             assert_eq!(error.span.text(source), text, "{source}");
             error.kind
         }

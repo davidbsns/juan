@@ -201,7 +201,10 @@ fn missing_parenthesis_identifies_the_innermost_open_list_or_group() {
             ParserError::UnclosedDelimiter {
                 opening,
                 expected: TokenKind::RParen,
-            } => assert_eq!(opening.unpack::<usize>(), (source.rfind('(').unwrap(), 1)),
+            } => {
+                let start = source.rfind('(').unwrap();
+                assert_eq!(opening.range(), start..start + 1);
+            }
             other => panic!("{line}: {other:?}"),
         }
     }

@@ -79,10 +79,10 @@ fn unparenthesized_comparisons_cannot_chain() {
         let source = format!("module test\nfn main(): bool {{ {expr} }}");
         let offset = source.rfind(second).unwrap();
         match common::parser_error(&source, offset, second) {
-            ParserError::ChainedComparison { previous } => assert_eq!(
-                previous.unpack::<usize>(),
-                (source.find(first).unwrap(), first.len())
-            ),
+            ParserError::ChainedComparison { previous } => {
+                let start = source.find(first).unwrap();
+                assert_eq!(previous.range(), start..start + first.len());
+            }
             other => panic!("{expr}: {other:?}"),
         }
     }

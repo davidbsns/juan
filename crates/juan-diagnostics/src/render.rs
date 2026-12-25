@@ -70,9 +70,7 @@ pub fn render(diagnostic: &Diagnostic, filename: &str, source: &str) {
         Severity::Error => ReportKind::Error,
     };
 
-    let (start, len) = diagnostic.primary_span.unpack();
-
-    let mut report = Report::build(kind, (filename, start..start + len))
+    let mut report = Report::build(kind, (filename, diagnostic.primary_span.range()))
         .with_message(diagnostic.message.clone());
 
     if let Some(code) = diagnostic.code.clone() {
@@ -84,9 +82,8 @@ pub fn render(diagnostic: &Diagnostic, filename: &str, source: &str) {
     }
 
     for label in &diagnostic.labels {
-        let (start, len) = label.span.unpack();
         let label =
-            ariadne::Label::new((filename, start..start + len)).with_message(&label.message);
+            ariadne::Label::new((filename, label.span.range())).with_message(&label.message);
 
         report = report.with_label(label);
     }

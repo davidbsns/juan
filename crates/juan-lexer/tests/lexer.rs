@@ -17,8 +17,8 @@ fn check(src: &str, expected: &[(TokenKind, &str)]) {
             .unwrap_or_else(|err| panic!("{src:?} at byte {offset}: {err}"));
         assert_eq!(token.kind, kind, "{src:?} at byte {offset}");
         assert_eq!(
-            token.span.unpack::<usize>(),
-            (offset, text.len()),
+            token.span.range(),
+            offset..offset + text.len(),
             "{src:?}: {text:?}"
         );
         assert_eq!(token.span.text(src), text, "{src:?} at byte {offset}");
@@ -30,7 +30,7 @@ fn check(src: &str, expected: &[(TokenKind, &str)]) {
     );
     let eof = lexer.next_token().expect("expected EOF");
     assert_eq!(eof.kind, Eof, "{src:?}");
-    assert_eq!(eof.span.unpack::<usize>(), (src.len(), 0), "{src:?}");
+    assert_eq!(eof.span.range(), src.len()..src.len(), "{src:?}");
     assert_eq!(lexer.next_token().unwrap(), eof, "unstable EOF for {src:?}");
 }
 
@@ -203,11 +203,11 @@ fn unterminated_string_reports_one_error_then_eof() {
             matches!(error.kind, LexerError::UnterminatedString),
             "{src:?}: {error:?}"
         );
-        assert_eq!(error.span.unpack::<usize>(), (0, 1), "{src:?}");
+        assert_eq!(error.span.range(), 0..1, "{src:?}");
         assert_eq!(error.span.text(src), "\"");
         let eof = lexer.next_token().unwrap();
         assert_eq!(eof.kind, Eof, "{src:?}");
-        assert_eq!(eof.span.unpack::<usize>(), (src.len(), 0), "{src:?}");
+        assert_eq!(eof.span.range(), src.len()..src.len(), "{src:?}");
     }
 }
 
@@ -249,11 +249,15 @@ fn unsupported_characters_do_not_stall_the_lexer() {
             matches!(error.kind, LexerError::InvalidCharacter),
             "{src:?}: {error:?}"
         );
-        assert_eq!(error.span.unpack::<usize>(), (0, invalid.len()), "{src:?}");
+        assert_eq!(error.span.range(), 0..invalid.len(), "{src:?}");
         assert_eq!(error.span.text(&src), invalid);
         let next = lexer.next_token().unwrap();
         assert_eq!(next.kind, Identifier, "{src:?}");
-        assert_eq!(next.span.unpack::<usize>(), (invalid.len(), 1), "{src:?}");
+        assert_eq!(
+            next.span.range(),
+            invalid.len()..invalid.len() + 1,
+            "{src:?}"
+        );
         assert_eq!(lexer.next_token().unwrap().kind, Eof, "{src:?}");
     }
 }
@@ -265,11 +269,11 @@ fn successive_errors_keep_byte_offsets_after_multibyte_characters() {
     assert_eq!(lexer.next_token().unwrap().kind, Identifier);
     let invalid = lexer.next_token().unwrap_err();
     assert!(matches!(invalid.kind, LexerError::InvalidCharacter));
-    assert_eq!(invalid.span.unpack::<usize>(), (2, 4));
+    assert_eq!(invalid.span.range(), 2..6);
     assert_eq!(lexer.next_token().unwrap().kind, Newline);
     let string = lexer.next_token().unwrap_err();
     assert!(matches!(string.kind, LexerError::UnterminatedString));
-    assert_eq!(string.span.unpack::<usize>(), (10, 1));
+    assert_eq!(string.span.range(), 10..11);
     assert_eq!(string.span.text(src), "\"");
     assert_eq!(lexer.next_token().unwrap().kind, Eof);
 }

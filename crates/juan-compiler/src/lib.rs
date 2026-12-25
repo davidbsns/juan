@@ -55,8 +55,7 @@ impl Compiler {
     }
 
     pub fn compile(&self, module: &ParsedModule, src: &str) -> CompileResult<CompiledModule> {
-        let (module_start, module_len) = module.decl.path_span.unpack();
-        let module_name = &src[module_start..module_start + module_len];
+        let module_name = module.decl.path_span.text(src);
 
         let mut functions = vec![];
 

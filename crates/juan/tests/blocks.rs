@@ -66,11 +66,12 @@ fn unclosed_block_points_to_the_unmatched_opening_brace() {
     for suffix in ["", "\n", ")"] {
         let source = format!("module test\nfn main(): i32 {{ {{ 42 }}{suffix}");
         let found = if suffix == ")" { ")" } else { "" };
+        let offset = source.find('{').unwrap();
         match common::parser_error(&source, source.len() - found.len(), found) {
             ParserError::UnclosedDelimiter {
                 opening,
                 expected: TokenKind::RBrace,
-            } => assert_eq!(opening.unpack::<usize>(), (source.find('{').unwrap(), 1)),
+            } => assert_eq!(opening.range(), offset..offset + 1),
             other => panic!("{source}: {other:?}"),
         }
     }
