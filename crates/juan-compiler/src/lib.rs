@@ -2,8 +2,13 @@ use std::collections::HashMap;
 
 use juan_ast::{FunctionDecl, ParsedModule, TypeRef};
 use juan_bytecode::{CompiledFunction, CompiledModule, FunctionSignature, Opcode, Type};
+use juan_diagnostics::error::SpannedError;
 
-use crate::{error::CompilerError, func_compiler::FunctionCompiler, func_table::FunctionTable};
+use crate::{
+    error::{CompileResult, CompilerError},
+    func_compiler::FunctionCompiler,
+    func_table::FunctionTable,
+};
 
 pub mod error;
 mod func_compiler;
@@ -16,11 +21,14 @@ impl Compiler {
         Self
     }
 
-    fn resolve_type(&self, type_ref: &TypeRef, src: &str) -> Result<Type, CompilerError> {
+    fn resolve_type(&self, type_ref: &TypeRef, src: &str) -> CompileResult<Type> {
         match type_ref.name.text(src) {
             "i32" => Ok(Type::I32),
             "bool" => Ok(Type::Bool),
-            unknown => Err(CompilerError::UnknownType(unknown.to_owned())),
+            unknown => Err(SpannedError {
+                kind: CompilerError::UnknownType(unknown.to_owned()),
+                span: type_ref.name,
+            }),
         }
     }
 
@@ -28,7 +36,7 @@ impl Compiler {
         &self,
         func: &FunctionDecl,
         src: &str,
-    ) -> Result<FunctionSignature, CompilerError> {
+    ) -> CompileResult<FunctionSignature> {
         let parameter_types = func
             .params
             .iter()
@@ -46,11 +54,7 @@ impl Compiler {
         })
     }
 
-    pub fn compile(
-        &self,
-        module: &ParsedModule,
-        src: &str,
-    ) -> Result<CompiledModule, CompilerError> {
+    pub fn compile(&self, module: &ParsedModule, src: &str) -> CompileResult<CompiledModule> {
         let (module_start, module_len) = module.decl.path_span.unpack();
         let module_name = &src[module_start..module_start + module_len];
 
@@ -69,7 +73,10 @@ impl Compiler {
                 let param_name = param.name.text(src);
 
                 if params.contains_key(param_name) {
-                    return Err(CompilerError::DuplicateParameterName(param_name.to_owned()));
+                    return Err(SpannedError {
+                        kind: CompilerError::DuplicateParameterName(param_name.to_owned()),
+                        span: param.name,
+                    });
                 }
 
                 params.insert(param_name, params.len() as u32);

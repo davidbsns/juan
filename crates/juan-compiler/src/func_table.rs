@@ -1,8 +1,9 @@
 use std::collections::HashMap;
 
 use juan_ast::FunctionDecl;
+use juan_diagnostics::error::SpannedError;
 
-use crate::error::CompilerError;
+use crate::error::{CompileResult, CompilerError};
 
 pub(crate) struct FunctionTable {
     decls: Vec<FunctionDecl>,
@@ -17,9 +18,12 @@ impl FunctionTable {
         }
     }
 
-    pub fn add(&mut self, name: String, func: FunctionDecl) -> Result<(), CompilerError> {
+    pub fn add(&mut self, name: String, func: FunctionDecl) -> CompileResult<()> {
         if self.lookup.contains_key(&name) {
-            return Err(CompilerError::DuplicateFunctionName(name));
+            return Err(SpannedError {
+                kind: CompilerError::DuplicateFunctionName(name),
+                span: func.name,
+            });
         }
 
         self.lookup.insert(name, self.decls.len() as u32);
@@ -28,18 +32,12 @@ impl FunctionTable {
         Ok(())
     }
 
-    pub fn get_from_name(&self, name: String) -> Result<&FunctionDecl, CompilerError> {
-        let func_id = self.get_id(name.clone())?;
-        self.decls
-            .get(func_id as usize)
-            .ok_or(CompilerError::NonExistentFunction(name))
+    pub fn get_from_id(&self, func_id: u32) -> Option<&FunctionDecl> {
+        self.decls.get(func_id as usize)
     }
 
-    pub fn get_id(&self, name: String) -> Result<u32, CompilerError> {
-        self.lookup
-            .get(&name)
-            .cloned()
-            .ok_or(CompilerError::NonExistentFunction(name))
+    pub fn get_id(&self, name: &str) -> Option<u32> {
+        self.lookup.get(name).cloned()
     }
 
     pub fn into_lookup(self) -> HashMap<String, u32> {

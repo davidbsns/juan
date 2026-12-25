@@ -5,43 +5,43 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum ParserError {
-    #[error("Unexpected token, found {0}")]
+    #[error("unexpected token, found {0}")]
     UnexpectedToken(TokenKind),
 
-    #[error("Expected {expected}, found {found}")]
+    #[error("expected {expected}, found {found}")]
     ExpectedToken {
         expected: TokenKind,
         found: TokenKind,
     },
 
-    #[error("Expected {}, found {found}", alternatives(.expected))]
+    #[error("expected {}, found {found}", alternatives(.expected))]
     ExpectedOneOf {
         expected: Vec<TokenKind>,
         found: TokenKind,
     },
 
-    #[error("Invalid UTF-8")]
+    #[error("invalid utf-8")]
     InvalidUtf8,
 
-    #[error("Integer literal is too large")]
+    #[error("integer literal is too large")]
     IntegerLiteralOverflow,
 
-    #[error("Invalid literal")]
+    #[error("invalid literal")]
     InvalidLiteral,
 
-    #[error("Expected an expression, found {found}")]
+    #[error("expected an expression, found {found}")]
     ExpectedExpression { found: TokenKind },
 
-    #[error("Expected a declaration, found {found}")]
+    #[error("expected a declaration, found {found}")]
     ExpectedDeclaration { found: TokenKind },
 
-    #[error("Unclosed delimiter, expected `{expected}`")]
+    #[error("unclosed delimiter, expected `{expected}`")]
     UnclosedDelimiter { opening: Span, expected: TokenKind },
 
-    #[error("Comparison operators cannot be chained")]
+    #[error("comparison operators cannot be chained")]
     ChainedComparison { previous: Span },
 
-    #[error("Missing variable initializer")]
+    #[error("missing variable initializer")]
     MissingInitializer,
 
     #[error(transparent)]

@@ -101,7 +101,7 @@ fn local_indices_survive_the_u8_boundary() {
 
 #[test]
 fn duplicate_variable_is_rejected() {
-    let result = run(r#"
+    let source = r#"
         module test
 
         fn main(): i32 {
@@ -109,25 +109,25 @@ fn duplicate_variable_is_rejected() {
             let x: i32 = 20
             x
         }
-    "#);
-
-    assert!(matches!(
-        result,
-        Err(JuanError::Compiler(CompilerError::DuplicateVariableName(s))) if s == "x"
-    ));
+    "#;
+    let offset = source.rfind("let x").unwrap() + "let ".len();
+    let err = common::compiler_error(source, offset, "x");
+    assert!(matches!(err, CompilerError::DuplicateVariableName(s) if s == "x"));
 }
 
 #[test]
 fn reads_require_an_existing_binding() {
-    for (body, expected) in [
-        ("missing", "missing"),
-        ("let x: i32 = x + 1\nx", "x"),
-        ("let x: i32 = y\nlet y: i32 = 2\nx", "y"),
+    for (body, needle, expected) in [
+        ("missing", "missing", "missing"),
+        ("let x: i32 = x + 1\nx", "= x + 1", "x"),
+        ("let x: i32 = y\nlet y: i32 = 2\nx", "= y", "y"),
     ] {
-        match run_body(body, "i32") {
-            Err(JuanError::Compiler(CompilerError::InvalidIdentifier(name))) => {
-                assert_eq!(name, expected, "{body}")
-            }
+        let source = format!("module test\nfn main(): i32 {{\n{body}\n}}");
+        let match_start = source.find(needle).unwrap();
+        let offset = match_start + needle.find(expected).unwrap();
+        let err = common::compiler_error(&source, offset, expected);
+        match err {
+            CompilerError::UndefinedVariable(name) => assert_eq!(name, expected, "{body}"),
             other => panic!("{body}\nexpected unknown identifier {expected}, got {other:?}"),
         }
     }

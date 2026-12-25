@@ -2,14 +2,14 @@ mod common;
 
 use common::run;
 use juan_compiler::error::CompilerError;
-use juan_lang::{Value, error::JuanError};
+use juan_lang::Value;
 
 #[track_caller]
 fn assert_hidden(source: &str, expected: &str) {
-    match run(source) {
-        Err(JuanError::Compiler(CompilerError::InvalidIdentifier(name))) => {
-            assert_eq!(name, expected, "{source}")
-        }
+    let offset = source.rfind(expected).unwrap();
+    let err = common::compiler_error(source, offset, expected);
+    match err {
+        CompilerError::UndefinedVariable(name) => assert_eq!(name, expected, "{source}"),
         other => panic!("{source}\nexpected {expected} to be out of scope, got {other:?}"),
     }
 }
@@ -241,10 +241,10 @@ fn duplicate_checks_apply_to_each_scope_independently() {
         "let x: i32 = 1\n{ let x: i32 = 2 }\nlet x: i32 = 3\nx",
     ] {
         let source = format!("module test\nfn main(): i32 {{\n{body}\n}}");
-        match run(&source) {
-            Err(JuanError::Compiler(CompilerError::DuplicateVariableName(name))) => {
-                assert_eq!(name, "x", "{body}")
-            }
+        let offset = source.rfind("let x").unwrap() + "let ".len();
+        let err = common::compiler_error(&source, offset, "x");
+        match err {
+            CompilerError::DuplicateVariableName(name) => assert_eq!(name, "x", "{body}"),
             other => panic!("{body}\nexpected duplicate variable x, got {other:?}"),
         }
     }

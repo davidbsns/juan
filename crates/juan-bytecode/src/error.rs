@@ -6,12 +6,12 @@ pub type EncodeError = postcard::SerializerError<Infallible, Infallible>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum DecodeError {
-    #[error("Invalid bytecode header")]
+    #[error("invalid bytecode header")]
     InvalidHeader,
 
-    #[error("Unsupported bytecode version: {0}")]
+    #[error("unsupported bytecode version: {0}")]
     UnsupportedVersion(u16),
 
-    #[error("Deserialization failed: {0}")]
+    #[error("deserialization failed: {0}")]
     Postcard(#[from] postcard::DeserializerError<UnexpectedEnd, Infallible>),
 }

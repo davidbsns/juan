@@ -71,6 +71,8 @@ version = "0.1.0"
 dependencies = [
  "juan-ast",
  "juan-bytecode",
+ "juan-diagnostics",
+ "juan-span",
  "thiserror",
 ]
 

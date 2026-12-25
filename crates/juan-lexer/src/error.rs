@@ -4,13 +4,13 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum LexerError {
-    #[error("Invalid Character")]
+    #[error("invalid character")]
     InvalidCharacter,
 
-    #[error("Unterminated String")]
+    #[error("unterminated string")]
     UnterminatedString,
 
-    #[error("Invalid Escape Sequence")]
+    #[error("invalid escape sequence")]
     InvalidEscapeSequence,
 }
 

@@ -2,8 +2,12 @@ use std::collections::HashMap;
 
 use juan_ast::{Expr, ExprId, Literal, Op, Stmt, SyntaxTree, UnaryOp};
 use juan_bytecode::{Chunk, Opcode};
+use juan_diagnostics::error::SpannedError;
 
-use crate::{error::CompilerError, func_table::FunctionTable};
+use crate::{
+    error::{CompileResult, CompilerError},
+    func_table::FunctionTable,
+};
 
 pub(crate) struct FunctionCompiler<'a> {
     chunk: Chunk,
@@ -36,7 +40,7 @@ impl<'a> FunctionCompiler<'a> {
         }
     }
 
-    pub fn compile_expr(&mut self, id: ExprId) -> Result<(), CompilerError> {
+    pub fn compile_expr(&mut self, id: ExprId) -> CompileResult<()> {
         let node = &self.ast[id];
 
         match node.expr.clone() {
@@ -96,15 +100,20 @@ impl<'a> FunctionCompiler<'a> {
                             self.compile_expr(value)?;
 
                             let slot = self.next_slot;
-                            let name = name.text(self.src);
+                            let name_str = name.text(self.src);
 
                             let scope = self.scopes.last_mut().unwrap();
 
-                            if scope.contains_key(name) {
-                                return Err(CompilerError::DuplicateVariableName(name.to_string()));
+                            if scope.contains_key(name_str) {
+                                return Err(SpannedError {
+                                    kind: CompilerError::DuplicateVariableName(
+                                        name_str.to_string(),
+                                    ),
+                                    span: name,
+                                });
                             }
 
-                            scope.insert(name, slot);
+                            scope.insert(name_str, slot);
 
                             self.chunk.write_opcode(Opcode::StoreLocal);
                             self.chunk.write_u32(slot);
@@ -147,8 +156,7 @@ impl<'a> FunctionCompiler<'a> {
             }
 
             Expr::Identifier => {
-                let (name_start, name_len) = node.span.unpack();
-                let ident_name = &self.src[name_start..name_start + name_len];
+                let ident_name = node.span.text(self.src);
 
                 // TODO: error handling
                 let slot = self
@@ -157,7 +165,10 @@ impl<'a> FunctionCompiler<'a> {
                     .rev()
                     .find_map(|scope| scope.get(ident_name))
                     .copied()
-                    .ok_or(CompilerError::InvalidIdentifier(ident_name.to_string()))?;
+                    .ok_or(SpannedError {
+                        kind: CompilerError::UndefinedVariable(ident_name.to_string()),
+                        span: node.span,
+                    })?;
 
                 self.chunk.write_opcode(Opcode::LoadLocal);
                 self.chunk.write_u32(slot);
@@ -165,17 +176,43 @@ impl<'a> FunctionCompiler<'a> {
 
             // TODO: this currently only works for same-module calls
             Expr::Call { callee, args } => {
-                let func_name = self.get_func_name(callee);
-                let func_id = self.functions.get_id(func_name.clone())?;
+                let node = &self.ast[callee];
+                if !matches!(node.expr, Expr::Identifier) {
+                    return Err(SpannedError {
+                        kind: CompilerError::InvalidCallee,
+                        span: node.span,
+                    });
+                }
 
-                let func = self.functions.get_from_name(func_name.clone())?;
+                let func_name = self.get_func_name(callee);
+                let name = func_name.to_owned();
+                let func_id = self.functions.get_id(func_name);
+
+                let Some(func_id) = func_id else {
+                    return Err(SpannedError {
+                        kind: CompilerError::UnknownFunction(name),
+                        span: node.span,
+                    });
+                };
+
+                let func = self.functions.get_from_id(func_id);
+
+                let Some(func) = func else {
+                    return Err(SpannedError {
+                        kind: CompilerError::UnknownFunction(name),
+                        span: node.span,
+                    });
+                };
 
                 if args.len() != func.params.len() {
-                    return Err(CompilerError::ArgumentCountMismatch(
-                        func_name,
-                        func.params.len() as u32,
-                        args.len() as u32,
-                    ));
+                    return Err(SpannedError {
+                        kind: CompilerError::ArgumentCountMismatch {
+                            name,
+                            expected: func.params.len() as u32,
+                            actual: args.len() as u32,
+                        },
+                        span: node.span,
+                    });
                 }
 
                 for arg in &args {
@@ -191,10 +228,10 @@ impl<'a> FunctionCompiler<'a> {
         Ok(())
     }
 
-    fn get_func_name(&self, id: ExprId) -> String {
+    fn get_func_name(&self, id: ExprId) -> &str {
         let node = &self.ast[id];
 
-        node.span.text(self.src).to_string()
+        node.span.text(self.src)
     }
 
     pub fn finish(self) -> CompiledBody {

@@ -28,3 +28,24 @@ pub fn parser_error(source: &str, offset: usize, text: &str) -> juan_parser::err
         other => panic!("expected a parser error in {source:?}, got {other:?}"),
     }
 }
+
+#[allow(dead_code)]
+#[track_caller]
+pub fn compiler_error(
+    source: &str,
+    offset: usize,
+    text: &str,
+) -> juan_compiler::error::CompilerError {
+    match compile(source) {
+        Err(JuanError::Compiler(error)) => {
+            assert_eq!(
+                error.span.unpack::<usize>(),
+                (offset, text.len()),
+                "{source}"
+            );
+            assert_eq!(error.span.text(source), text, "{source}");
+            error.kind
+        }
+        other => panic!("expected a compiler error in {source:?}, got {other:?}"),
+    }
+}

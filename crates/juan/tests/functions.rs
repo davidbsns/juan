@@ -97,10 +97,10 @@ fn argument_errors_propagate_even_when_parameter_is_unused() {
 
 #[test]
 fn unknown_callee_reports_its_name() {
-    let result = run("module test\nfn main(): i32 => missing(1)");
-    assert!(
-        matches!(result, Err(JuanError::Compiler(CompilerError::NonExistentFunction(name))) if name == "missing")
-    );
+    let source = "module test\nfn main(): i32 => missing(1)";
+    let offset = source.find("missing").unwrap();
+    let err = common::compiler_error(source, offset, "missing");
+    assert!(matches!(err, CompilerError::UnknownFunction(name) if name == "missing"));
 }
 
 #[test]
@@ -109,10 +109,14 @@ fn arity_errors_report_expected_and_actual_counts() {
         let source = format!(
             "module test\nfn add(x: i32, y: i32): i32 => x + y\nfn main(): i32 => add({args})"
         );
-        match run(&source) {
-            Err(JuanError::Compiler(CompilerError::ArgumentCountMismatch(name, expected, got))) => {
-                assert_eq!((name.as_str(), expected, got), ("add", 2, actual))
-            }
+        let offset = source.rfind("add(").unwrap();
+        let err = common::compiler_error(&source, offset, "add");
+        match err {
+            CompilerError::ArgumentCountMismatch {
+                name,
+                expected,
+                actual: got,
+            } => assert_eq!((name.as_str(), expected, got), ("add", 2, actual)),
             other => panic!("add({args}): expected arity error, got {other:?}"),
         }
     }
@@ -121,26 +125,26 @@ fn arity_errors_report_expected_and_actual_counts() {
 #[test]
 fn duplicate_function_names_are_rejected() {
     let source = "module test\nfn main(): i32 => 1\nfn main(): i32 => 2";
-    assert!(
-        matches!(run(source), Err(JuanError::Compiler(CompilerError::DuplicateFunctionName(name))) if name == "main")
-    );
+    let offset = source.rfind("main").unwrap();
+    let err = common::compiler_error(source, offset, "main");
+    assert!(matches!(err, CompilerError::DuplicateFunctionName(name) if name == "main"));
 }
 
 #[test]
 fn duplicate_parameters_are_rejected() {
     let source = "module test\nfn f(x: i32, x: bool): i32 => 0\nfn main() {}";
-    assert!(
-        matches!(run(source), Err(JuanError::Compiler(CompilerError::DuplicateParameterName(name))) if name == "x")
-    );
+    let offset = source.find("x: bool").unwrap();
+    let err = common::compiler_error(source, offset, "x");
+    assert!(matches!(err, CompilerError::DuplicateParameterName(name) if name == "x"));
 }
 
 #[test]
 fn unknown_types_are_rejected_in_unused_signatures() {
     for signature in ["fn f(x: Mystery) {}", "fn f(): Mystery => 1"] {
         let source = format!("module test\n{signature}\nfn main() {{}}");
-        assert!(
-            matches!(run(&source), Err(JuanError::Compiler(CompilerError::UnknownType(name))) if name == "Mystery")
-        );
+        let offset = source.find("Mystery").unwrap();
+        let err = common::compiler_error(&source, offset, "Mystery");
+        assert!(matches!(err, CompilerError::UnknownType(name) if name == "Mystery"));
     }
 }
 

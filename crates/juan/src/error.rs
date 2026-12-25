@@ -6,12 +6,12 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum JuanError {
-    #[error("Parser Error: {0}")]
+    #[error("parser error: {0}")]
     Parser(#[from] SpannedError<ParserError>),
 
-    #[error("Compiler Error: {0}")]
-    Compiler(#[from] CompilerError),
+    #[error("compiler error: {0}")]
+    Compiler(#[from] SpannedError<CompilerError>),
 
-    #[error("VM Error: {0}")]
+    #[error("vm error: {0}")]
     VM(#[from] VMError),
 }

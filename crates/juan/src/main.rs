@@ -40,6 +40,11 @@ fn main() {
 
             render(&diagnostic, &path.to_string_lossy(), &input);
         }
+        Err(JuanError::Compiler(err)) => {
+            let diagnostic = err.into_diagnostic();
+
+            render(&diagnostic, &path.to_string_lossy(), &input);
+        }
         Err(err) => eprintln!("{err}"),
         Ok(_) => (),
     }

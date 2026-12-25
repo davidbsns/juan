@@ -12,3 +12,5 @@ rust-version.workspace = true
 thiserror.workspace = true
 juan-bytecode.workspace = true
 juan-ast.workspace = true
+juan-diagnostics.workspace = true
+juan-span.workspace = true
