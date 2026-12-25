@@ -11,4 +11,5 @@ rust-version.workspace = true
 [dependencies]
 phf.workspace = true
 thiserror.workspace = true
-juan-span = { path = "../juan-span" }
+juan-span.workspace = true
+juan-diagnostics.workspace = true

@@ -3,6 +3,16 @@
 version = 4
 
 [[package]]
+name = "ariadne"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8454c8a44ce2cb9cc7e7fae67fc6128465b343b92c6631e94beca3c8d1524ea5"
+dependencies = [
+ "unicode-width",
+ "yansi",
+]
+
+[[package]]
 name = "autocfg"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -68,7 +78,9 @@ dependencies = [
 name = "juan-diagnostics"
 version = "0.1.0"
 dependencies = [
+ "ariadne",
  "juan-span",
+ "thiserror",
 ]
 
 [[package]]
@@ -77,6 +89,7 @@ version = "0.0.0"
 dependencies = [
  "juan-bytecode",
  "juan-compiler",
+ "juan-diagnostics",
  "juan-lexer",
  "juan-parser",
  "juan-vm",
@@ -87,6 +100,7 @@ dependencies = [
 name = "juan-lexer"
 version = "0.1.0"
 dependencies = [
+ "juan-diagnostics",
  "juan-span",
  "phf",
  "thiserror",
@@ -97,6 +111,7 @@ name = "juan-parser"
 version = "0.1.0"
 dependencies = [
  "juan-ast",
+ "juan-diagnostics",
  "juan-lexer",
  "juan-span",
  "thiserror",
@@ -368,6 +383,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e6e4313cd5fcd3dad5cafa179702e2b244f760991f45397d14d4ebf38247da75"
 
 [[package]]
+name = "unicode-width"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
+
+[[package]]
 name = "winnow"
 version = "1.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -375,3 +396,9 @@ checksum = "23b97319f7b8343df12cc98938e5c3eb436064524c8d2b4e30a1d3a36eecdf81"
 dependencies = [
  "memchr",
 ]
+
+[[package]]
+name = "yansi"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cfe53a6657fd280eaa890a3bc59152892ffa3e30101319d168b781ed6529b049"

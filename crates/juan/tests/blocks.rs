@@ -62,36 +62,39 @@ fn block_can_compute_a_condition() {
 }
 
 #[test]
-fn unclosed_block_after_expression_reports_missing_separator_or_brace() {
-    let result = run("module test\nfn main(): i32 { { 42 }");
-    assert!(matches!(
-        result,
-        Err(JuanError::Parser(ParserError::ExpectedOneOf(TokenKind::Eof, expected)))
-            if expected.contains(&TokenKind::Newline) && expected.contains(&TokenKind::RBrace)
-    ));
-}
-
-#[test]
-fn unclosed_block_after_newline_reports_missing_brace() {
-    let result = run("module test\nfn main(): i32 { { 42 }\n");
-    assert!(matches!(
-        result,
-        Err(JuanError::Parser(ParserError::TokenMismatch(
-            TokenKind::Eof,
-            TokenKind::RBrace
-        )))
-    ));
+fn unclosed_block_points_to_the_unmatched_opening_brace() {
+    for suffix in ["", "\n", ")"] {
+        let source = format!("module test\nfn main(): i32 {{ {{ 42 }}{suffix}");
+        let found = if suffix == ")" { ")" } else { "" };
+        match common::parser_error(&source, source.len() - found.len(), found) {
+            ParserError::UnclosedDelimiter {
+                opening,
+                expected: TokenKind::RBrace,
+            } => assert_eq!(opening.unpack::<usize>(), (source.find('{').unwrap(), 1)),
+            other => panic!("{source}: {other:?}"),
+        }
+    }
 }
 
 #[test]
 fn adjacent_expressions_require_a_newline() {
-    let result = run("module test\nfn main(): i32 { 1 2 }");
+    let source = "module test\nfn main(): i32 { 1 2 }";
+    assert!(
+        matches!(common::parser_error(source, source.rfind('2').unwrap(), "2"),
+            ParserError::ExpectedOneOf {found: TokenKind::Int, expected}
+            if expected.contains(&TokenKind::Newline) && expected.contains(&TokenKind::RBrace)
+        )
+    );
+}
+
+#[test]
+fn missing_operand_reports_expected_expression() {
+    let source = "module test\nfn main(): i32 { 1 + }";
     assert!(matches!(
-        result,
-        Err(JuanError::Parser(ParserError::ExpectedOneOf(
-            TokenKind::Int,
-            _
-        )))
+        common::parser_error(source, source.find('}').unwrap(), "}"),
+        ParserError::ExpectedExpression {
+            found: TokenKind::RBrace
+        }
     ));
 }
 

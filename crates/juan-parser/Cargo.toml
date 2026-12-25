@@ -13,3 +13,4 @@ thiserror.workspace = true
 juan-lexer.workspace = true
 juan-span.workspace = true
 juan-ast.workspace = true
+juan-diagnostics.workspace = true

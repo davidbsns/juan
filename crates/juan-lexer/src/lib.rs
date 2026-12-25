@@ -1,6 +1,7 @@
 pub mod error;
 pub mod tokens;
 
+use juan_diagnostics::error::SpannedError;
 use juan_span::Span;
 
 use crate::error::LexerError;
@@ -21,7 +22,7 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    pub fn next_token(&mut self) -> Result<Token, LexerError> {
+    pub fn next_token(&mut self) -> Result<Token, SpannedError<LexerError>> {
         self.skip_whitespace();
 
         let current_byte = self.src.get(self.cursor);
@@ -74,7 +75,8 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    fn read_unknown(&mut self) -> Result<Token, LexerError> {
+    fn read_unknown(&mut self) -> Result<Token, SpannedError<LexerError>> {
+        let start = self.cursor;
         self.cursor += 1;
 
         while let Some(&byte) = self.src.get(self.cursor) {
@@ -85,10 +87,17 @@ impl<'a> Lexer<'a> {
             self.cursor += 1;
         }
 
-        Err(LexerError::InvalidCharacter)
+        Err(SpannedError {
+            kind: LexerError::InvalidCharacter,
+            span: Span::new(start, self.cursor),
+        })
     }
 
-    fn with_equal(&mut self, single: TokenKind, pair: TokenKind) -> Result<Token, LexerError> {
+    fn with_equal(
+        &mut self,
+        single: TokenKind,
+        pair: TokenKind,
+    ) -> Result<Token, SpannedError<LexerError>> {
         if self.src.get(self.cursor + 1) == Some(&b'=') {
             self.advance_pair(pair)
         } else {
@@ -96,13 +105,13 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    fn advance_pair(&mut self, kind: TokenKind) -> Result<Token, LexerError> {
+    fn advance_pair(&mut self, kind: TokenKind) -> Result<Token, SpannedError<LexerError>> {
         let start = self.cursor;
         self.cursor += 2;
         Ok(Token::new(kind, Span::new(start, self.cursor)))
     }
 
-    fn advance(&mut self, kind: TokenKind) -> Result<Token, LexerError> {
+    fn advance(&mut self, kind: TokenKind) -> Result<Token, SpannedError<LexerError>> {
         let start = self.cursor;
         self.cursor += 1;
 
@@ -119,7 +128,7 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    fn read_string(&mut self) -> Result<Token, LexerError> {
+    fn read_string(&mut self) -> Result<Token, SpannedError<LexerError>> {
         let start = self.cursor;
         let mut end = self.cursor + 1;
         while end < self.src.len() && self.src[end] != b'"' {
@@ -130,12 +139,15 @@ impl<'a> Lexer<'a> {
             self.cursor = end + 1;
             Ok(Token::new(TokenKind::Str, Span::new(start, end + 1)))
         } else {
-            self.cursor = end;
-            Err(LexerError::UnterminatedString)
+            self.cursor = self.src.len();
+            Err(SpannedError {
+                kind: LexerError::UnterminatedString,
+                span: Span::new(start, start + 1),
+            })
         }
     }
 
-    fn read_num(&mut self) -> Result<Token, LexerError> {
+    fn read_num(&mut self) -> Result<Token, SpannedError<LexerError>> {
         let start = self.cursor;
         let mut end = start;
         let mut is_float = false;
@@ -169,7 +181,7 @@ impl<'a> Lexer<'a> {
         Ok(Token::new(kind, Span::new(start, end)))
     }
 
-    fn read_identifier(&mut self) -> Result<Token, LexerError> {
+    fn read_identifier(&mut self) -> Result<Token, SpannedError<LexerError>> {
         let start = self.cursor;
         let mut end = self.cursor;
         while end < self.src.len() {

@@ -200,9 +200,11 @@ fn unterminated_string_reports_one_error_then_eof() {
         let mut lexer = Lexer::new(src);
         let error = lexer.next_token().unwrap_err();
         assert!(
-            matches!(error, LexerError::UnterminatedString),
+            matches!(error.kind, LexerError::UnterminatedString),
             "{src:?}: {error:?}"
         );
+        assert_eq!(error.span.unpack::<usize>(), (0, 1), "{src:?}");
+        assert_eq!(error.span.text(src), "\"");
         let eof = lexer.next_token().unwrap();
         assert_eq!(eof.kind, Eof, "{src:?}");
         assert_eq!(eof.span.unpack::<usize>(), (src.len(), 0), "{src:?}");
@@ -244,12 +246,30 @@ fn unsupported_characters_do_not_stall_the_lexer() {
         let mut lexer = Lexer::new(&src);
         let error = lexer.next_token().unwrap_err();
         assert!(
-            matches!(error, LexerError::InvalidCharacter),
+            matches!(error.kind, LexerError::InvalidCharacter),
             "{src:?}: {error:?}"
         );
+        assert_eq!(error.span.unpack::<usize>(), (0, invalid.len()), "{src:?}");
+        assert_eq!(error.span.text(&src), invalid);
         let next = lexer.next_token().unwrap();
         assert_eq!(next.kind, Identifier, "{src:?}");
         assert_eq!(next.span.unpack::<usize>(), (invalid.len(), 1), "{src:?}");
         assert_eq!(lexer.next_token().unwrap().kind, Eof, "{src:?}");
     }
+}
+
+#[test]
+fn successive_errors_keep_byte_offsets_after_multibyte_characters() {
+    let src = "x 🦀\r\n  \"unfinished";
+    let mut lexer = Lexer::new(src);
+    assert_eq!(lexer.next_token().unwrap().kind, Identifier);
+    let invalid = lexer.next_token().unwrap_err();
+    assert!(matches!(invalid.kind, LexerError::InvalidCharacter));
+    assert_eq!(invalid.span.unpack::<usize>(), (2, 4));
+    assert_eq!(lexer.next_token().unwrap().kind, Newline);
+    let string = lexer.next_token().unwrap_err();
+    assert!(matches!(string.kind, LexerError::UnterminatedString));
+    assert_eq!(string.span.unpack::<usize>(), (10, 1));
+    assert_eq!(string.span.text(src), "\"");
+    assert_eq!(lexer.next_token().unwrap().kind, Eof);
 }

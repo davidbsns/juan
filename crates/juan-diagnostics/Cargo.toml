@@ -10,3 +10,5 @@ rust-version.workspace = true
 
 [dependencies]
 juan-span = { path = "../juan-span" }
+ariadne.workspace = true
+thiserror.workspace = true

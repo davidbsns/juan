@@ -1,8 +1,7 @@
 mod common;
 
 use common::run;
-use juan_lang::{Value, error::JuanError};
-use juan_lexer::tokens::TokenKind;
+use juan_lang::Value;
 use juan_parser::error::ParserError;
 
 #[track_caller]
@@ -72,12 +71,19 @@ fn parenthesized_comparisons_can_be_compared() {
 
 #[test]
 fn unparenthesized_comparisons_cannot_chain() {
-    let result = run("module test\nfn main(): bool { 1 < 2 < 3 }");
-    assert!(matches!(
-        result,
-        Err(JuanError::Parser(ParserError::ExpectedOneOf(
-            TokenKind::Less,
-            _
-        )))
-    ));
+    for (expr, first, second) in [
+        ("1 < 2 < 3", "<", "<"),
+        ("1 >= 2 != 3", ">=", "!="),
+        ("1 == 2 <= 3", "==", "<="),
+    ] {
+        let source = format!("module test\nfn main(): bool {{ {expr} }}");
+        let offset = source.rfind(second).unwrap();
+        match common::parser_error(&source, offset, second) {
+            ParserError::ChainedComparison { previous } => assert_eq!(
+                previous.unpack::<usize>(),
+                (source.find(first).unwrap(), first.len())
+            ),
+            other => panic!("{expr}: {other:?}"),
+        }
+    }
 }

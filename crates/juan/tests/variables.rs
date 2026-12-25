@@ -136,18 +136,21 @@ fn reads_require_an_existing_binding() {
 #[test]
 fn malformed_declarations_report_the_unexpected_and_required_tokens() {
     use TokenKind::{Colon, Eq, Identifier, If, Int, True};
-    for (body, found, required) in [
-        ("let : i32 = 1\n0", Colon, Identifier),
-        ("let true: i32 = 1\n0", True, Identifier),
-        ("let if: i32 = 1\n0", If, Identifier),
-        ("let 123: i32 = 1\n0", Int, Identifier),
-        ("let x: = 1\nx", Eq, Identifier),
-        ("let x: i32 1\nx", Int, Eq),
+    for (body, text, found, required) in [
+        ("let : i32 = 1\n0", ":", Colon, Identifier),
+        ("let true: i32 = 1\n0", "true", True, Identifier),
+        ("let if: i32 = 1\n0", "if", If, Identifier),
+        ("let 123: i32 = 1\n0", "123", Int, Identifier),
+        ("let x: = 1\nx", "=", Eq, Identifier),
+        ("let x: i32 1\nx", "1", Int, Eq),
     ] {
-        match run_body(body, "i32") {
-            Err(JuanError::Parser(ParserError::TokenMismatch(actual, expected))) => {
-                assert_eq!((actual, expected), (found, required), "{body}")
-            }
+        let source = format!("module test\nfn main(): i32 {{\n{body}\n}}");
+        let offset = source.find(body).unwrap() + body.find(text).unwrap();
+        match common::parser_error(&source, offset, text) {
+            ParserError::ExpectedToken {
+                found: actual,
+                expected,
+            } => assert_eq!((actual, expected), (found, required), "{body}"),
             other => panic!("{body}\nexpected token mismatch, got {other:?}"),
         }
     }
@@ -155,23 +158,21 @@ fn malformed_declarations_report_the_unexpected_and_required_tokens() {
 
 #[test]
 fn missing_initializer_is_rejected() {
-    let result = run("module test\nfn main(): i32 { let x: i32 = }");
+    let source = "module test\nfn main(): i32 { let x: i32 = }";
     assert!(matches!(
-        result,
-        Err(JuanError::Parser(ParserError::UnexpectedToken(
-            TokenKind::RBrace
-        )))
+        common::parser_error(source, source.find('}').unwrap(), "}"),
+        ParserError::MissingInitializer
     ));
 }
 
 #[test]
 fn adjacent_declarations_need_a_separator() {
-    let result = run_body("let x: i32 = 1 let y: i32 = 2\ny", "i32");
+    let source = "module test\nfn main(): i32 { let x: i32 = 1 let y: i32 = 2\ny }";
     assert!(matches!(
-        result,
-        Err(JuanError::Parser(ParserError::ExpectedOneOf(
-            TokenKind::Let,
-            _
-        )))
+        common::parser_error(source, source.rfind("let").unwrap(), "let"),
+        ParserError::ExpectedOneOf {
+            found: TokenKind::Let,
+            ..
+        }
     ));
 }

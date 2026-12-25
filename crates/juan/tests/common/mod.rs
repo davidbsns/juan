@@ -10,3 +10,21 @@ pub fn run(input: &str) -> Result<Value, JuanError> {
 
     Ok(value)
 }
+
+// Each integration suite compiles its own copy of this module.
+#[allow(dead_code)]
+#[track_caller]
+pub fn parser_error(source: &str, offset: usize, text: &str) -> juan_parser::error::ParserError {
+    match compile(source) {
+        Err(JuanError::Parser(error)) => {
+            assert_eq!(
+                error.span.unpack::<usize>(),
+                (offset, text.len()),
+                "{source}"
+            );
+            assert_eq!(error.span.text(source), text, "{source}");
+            error.kind
+        }
+        other => panic!("expected a parser error in {source:?}, got {other:?}"),
+    }
+}

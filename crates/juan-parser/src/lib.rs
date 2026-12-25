@@ -2,6 +2,7 @@ use juan_ast::{
     Expr, ExprId, ExprNode, FunctionDecl, Literal, ModuleDecl, Op, ParamDecl, ParsedModule, Stmt,
     SyntaxTree, TypeRef, UnaryOp,
 };
+use juan_diagnostics::error::SpannedError;
 use juan_lexer::{
     Lexer,
     tokens::{Token, TokenKind},
@@ -12,6 +13,8 @@ use crate::error::ParserError;
 
 pub mod error;
 
+type ParseResult<T> = Result<T, SpannedError<ParserError>>;
+
 pub struct Parser<'a> {
     lexer: &'a mut Lexer<'a>,
     current_token: Token,
@@ -20,8 +23,10 @@ pub struct Parser<'a> {
 }
 
 impl<'a> Parser<'a> {
-    pub fn new(lexer: &'a mut Lexer<'a>) -> Result<Self, ParserError> {
-        let current_token = lexer.next_token()?;
+    pub fn new(lexer: &'a mut Lexer<'a>) -> ParseResult<Self> {
+        let current_token = lexer
+            .next_token()
+            .map_err(|err| err.map(ParserError::Lexer))?;
 
         Ok(Self {
             lexer,
@@ -31,7 +36,7 @@ impl<'a> Parser<'a> {
         })
     }
 
-    pub fn parse(mut self) -> Result<ParsedModule, ParserError> {
+    pub fn parse(mut self) -> ParseResult<ParsedModule> {
         self.skip_newlines()?;
         let decl = self.parse_module()?;
 
@@ -39,10 +44,10 @@ impl<'a> Parser<'a> {
         if matches!(self.current_token.kind, TokenKind::Newline | TokenKind::Eof) {
             self.advance()?;
         } else {
-            return Err(ParserError::ExpectedOneOf(
-                self.current_token.kind,
-                vec![TokenKind::Newline, TokenKind::Eof],
-            ));
+            return Err(self.error(ParserError::ExpectedOneOf {
+                expected: vec![TokenKind::Newline, TokenKind::Eof],
+                found: self.current_token.kind,
+            }));
         }
 
         let mut functions = vec![];
@@ -58,7 +63,7 @@ impl<'a> Parser<'a> {
 
                 TokenKind::Eof => break,
 
-                kind => return Err(ParserError::UnexpectedToken(kind)),
+                found => return Err(self.error(ParserError::ExpectedDeclaration { found })),
             }
         }
 
@@ -69,23 +74,43 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn advance(&mut self) -> Result<(), ParserError> {
-        self.current_token = self.lexer.next_token()?;
+    fn advance(&mut self) -> ParseResult<()> {
+        self.current_token = self
+            .lexer
+            .next_token()
+            .map_err(|err| err.map(ParserError::Lexer))?;
+
         Ok(())
     }
 
-    fn expect(&mut self, kind: TokenKind) -> Result<Token, ParserError> {
+    fn check_delimiter(&self, opening: Span, expected: TokenKind) -> ParseResult<()> {
+        let found = self.current_token.kind;
+        if found != expected
+            && matches!(
+                found,
+                TokenKind::Eof | TokenKind::RBrace | TokenKind::RParen
+            )
+        {
+            return Err(self.error(ParserError::UnclosedDelimiter { opening, expected }));
+        }
+        Ok(())
+    }
+
+    fn expect(&mut self, kind: TokenKind) -> ParseResult<Token> {
         let token = self.current_token.clone();
         if token.kind != kind {
-            return Err(ParserError::TokenMismatch(token.kind, kind));
-        }
+            return Err(self.error(ParserError::ExpectedToken {
+                expected: kind,
+                found: token.kind,
+            }));
+        };
 
         self.advance()?;
 
         Ok(token)
     }
 
-    fn skip_newlines(&mut self) -> Result<(), ParserError> {
+    fn skip_newlines(&mut self) -> ParseResult<()> {
         loop {
             if self.current_token.kind == TokenKind::Newline {
                 self.advance()?;
@@ -97,7 +122,7 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
-    fn parse_module(&mut self) -> Result<ModuleDecl, ParserError> {
+    fn parse_module(&mut self) -> ParseResult<ModuleDecl> {
         self.expect(TokenKind::Module)?;
 
         let token = self.expect(TokenKind::Identifier)?;
@@ -129,7 +154,7 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn parse_function(&mut self) -> Result<FunctionDecl, ParserError> {
+    fn parse_function(&mut self) -> ParseResult<FunctionDecl> {
         let start_token = self.expect(TokenKind::Fn)?;
 
         let ident_token = self.expect(TokenKind::Identifier)?;
@@ -139,7 +164,7 @@ impl<'a> Parser<'a> {
 
         let mut params = vec![];
 
-        self.expect(TokenKind::LParen)?;
+        let opening = self.expect(TokenKind::LParen)?.span;
         self.skip_newlines()?;
 
         while self.current_token.kind == TokenKind::Identifier {
@@ -165,6 +190,7 @@ impl<'a> Parser<'a> {
             };
 
             params.push(param);
+            self.check_delimiter(opening, TokenKind::RParen)?;
 
             if self.current_token.kind != TokenKind::RParen {
                 self.skip_newlines()?;
@@ -173,6 +199,7 @@ impl<'a> Parser<'a> {
             }
         }
 
+        self.check_delimiter(opening, TokenKind::RParen)?;
         self.expect(TokenKind::RParen)?;
 
         let mut return_type = None;
@@ -220,7 +247,7 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn parse_if(&mut self) -> Result<ExprId, ParserError> {
+    fn parse_if(&mut self) -> ParseResult<ExprId> {
         let token = self.expect(TokenKind::If)?;
 
         let (if_start, _) = token.span.unpack();
@@ -251,7 +278,7 @@ impl<'a> Parser<'a> {
         }))
     }
 
-    fn parse_var(&mut self) -> Result<Stmt, ParserError> {
+    fn parse_var(&mut self) -> ParseResult<Stmt> {
         // This function should also be used for const
         let let_token = self.expect(TokenKind::Let)?;
         let var_token = self.expect(TokenKind::Identifier)?;
@@ -262,6 +289,12 @@ impl<'a> Parser<'a> {
 
         self.expect(TokenKind::Eq)?;
 
+        if matches!(
+            self.current_token.kind,
+            TokenKind::Eof | TokenKind::RBrace | TokenKind::Newline
+        ) {
+            return Err(self.error(ParserError::MissingInitializer));
+        }
         let value = self.parse_expr(false)?;
 
         let (start, _) = let_token.span.unpack::<usize>();
@@ -277,7 +310,7 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn parse_expr(&mut self, in_parens: bool) -> Result<ExprId, ParserError> {
+    fn parse_expr(&mut self, in_parens: bool) -> ParseResult<ExprId> {
         let previous = self.in_parens;
         self.in_parens = in_parens;
         let result = self.parse_comparison();
@@ -285,27 +318,36 @@ impl<'a> Parser<'a> {
         result
     }
 
-    fn parse_comparison(&mut self) -> Result<ExprId, ParserError> {
-        let left = self.parse_term()?;
-
-        let op = match self.current_token.kind {
+    fn comparison_op(&self) -> Option<Op> {
+        Some(match self.current_token.kind {
             TokenKind::EqEq => Op::Eq,
             TokenKind::BangEq => Op::Ne,
             TokenKind::Greater => Op::Gt,
             TokenKind::GreaterEqual => Op::Ge,
             TokenKind::Less => Op::Lt,
             TokenKind::LessEqual => Op::Le,
-            _ => return Ok(left),
+            _ => return None,
+        })
+    }
+
+    fn parse_comparison(&mut self) -> ParseResult<ExprId> {
+        let left = self.parse_term()?;
+        let Some(op) = self.comparison_op() else {
+            return Ok(left);
         };
 
+        let previous = self.current_token.span;
         self.advance()?;
 
         let right = self.parse_term()?;
+        if self.comparison_op().is_some() {
+            return Err(self.error(ParserError::ChainedComparison { previous }));
+        }
 
         Ok(self.allocate(left, right, op))
     }
 
-    fn parse_block(&mut self) -> Result<ExprId, ParserError> {
+    fn parse_block(&mut self) -> ParseResult<ExprId> {
         let token = self.expect(TokenKind::LBrace)?;
         let (start, _) = token.span.unpack();
 
@@ -316,14 +358,9 @@ impl<'a> Parser<'a> {
         loop {
             self.skip_newlines()?;
 
+            self.check_delimiter(token.span, TokenKind::RBrace)?;
             match self.current_token.kind {
                 TokenKind::RBrace => break,
-                TokenKind::Eof => {
-                    return Err(ParserError::TokenMismatch(
-                        self.current_token.kind,
-                        TokenKind::RBrace,
-                    ));
-                }
                 TokenKind::Let => statements.push(self.parse_var()?),
 
                 _ => {
@@ -332,14 +369,15 @@ impl<'a> Parser<'a> {
                 }
             }
 
+            self.check_delimiter(token.span, TokenKind::RBrace)?;
             if !matches!(
                 self.current_token.kind,
                 TokenKind::Newline | TokenKind::RBrace
             ) {
-                return Err(ParserError::ExpectedOneOf(
-                    self.current_token.kind,
-                    vec![TokenKind::RBrace, TokenKind::Newline],
-                ));
+                return Err(self.error(ParserError::ExpectedOneOf {
+                    expected: vec![TokenKind::RBrace, TokenKind::Newline],
+                    found: self.current_token.kind,
+                }));
             }
         }
 
@@ -361,7 +399,7 @@ impl<'a> Parser<'a> {
         }))
     }
 
-    fn parse_factor(&mut self) -> Result<ExprId, ParserError> {
+    fn parse_factor(&mut self) -> ParseResult<ExprId> {
         let mut left = self.parse_unary()?;
 
         loop {
@@ -386,7 +424,7 @@ impl<'a> Parser<'a> {
         Ok(left)
     }
 
-    fn parse_term(&mut self) -> Result<ExprId, ParserError> {
+    fn parse_term(&mut self) -> ParseResult<ExprId> {
         let mut left = self.parse_factor()?;
 
         loop {
@@ -410,7 +448,7 @@ impl<'a> Parser<'a> {
         Ok(left)
     }
 
-    fn parse_unary(&mut self) -> Result<ExprId, ParserError> {
+    fn parse_unary(&mut self) -> ParseResult<ExprId> {
         let op = match self.current_token.kind {
             TokenKind::Minus => UnaryOp::Neg,
             TokenKind::Bang => UnaryOp::Not,
@@ -432,7 +470,7 @@ impl<'a> Parser<'a> {
         Ok(self.tree.alloc(node))
     }
 
-    fn parse_postfix(&mut self) -> Result<ExprId, ParserError> {
+    fn parse_postfix(&mut self) -> ParseResult<ExprId> {
         let mut current_expr = self.parse_primary()?;
 
         loop {
@@ -444,15 +482,17 @@ impl<'a> Parser<'a> {
                 return Ok(current_expr);
             }
 
-            self.expect(TokenKind::LParen)?;
+            let opening = self.expect(TokenKind::LParen)?.span;
             self.skip_newlines()?;
 
             let mut args = vec![];
             while self.current_token.kind != TokenKind::RParen {
+                self.check_delimiter(opening, TokenKind::RParen)?;
                 let arg = self.parse_expr(true)?;
                 args.push(arg);
 
                 self.skip_newlines()?;
+                self.check_delimiter(opening, TokenKind::RParen)?;
                 if self.current_token.kind != TokenKind::RParen {
                     self.expect(TokenKind::Comma)?;
                 }
@@ -475,7 +515,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn parse_primary(&mut self) -> Result<ExprId, ParserError> {
+    fn parse_primary(&mut self) -> ParseResult<ExprId> {
         match self.current_token.kind {
             TokenKind::Int | TokenKind::True | TokenKind::False => {
                 if let Some(literal) = self.parse_literal_token()? {
@@ -488,15 +528,18 @@ impl<'a> Parser<'a> {
                     self.advance()?;
                     return Ok(idx);
                 } else {
-                    return Err(ParserError::InvalidLiteralToken);
+                    return Err(self.error(ParserError::InvalidLiteral));
                 }
             }
 
             TokenKind::LParen => {
+                let opening = self.current_token.span;
                 self.advance()?;
                 self.skip_newlines()?;
 
+                self.check_delimiter(opening, TokenKind::RParen)?;
                 let idx = self.parse_expr(true)?;
+                self.check_delimiter(opening, TokenKind::RParen)?;
                 self.expect(TokenKind::RParen)?;
 
                 Ok(idx)
@@ -527,9 +570,7 @@ impl<'a> Parser<'a> {
                 Ok(idx)
             }
 
-            _ => Err(ParserError::UnexpectedToken(
-                self.current_token.kind.clone(),
-            )),
+            found => Err(self.error(ParserError::ExpectedExpression { found })),
         }
     }
 
@@ -540,15 +581,17 @@ impl<'a> Parser<'a> {
     }
 
     #[inline]
-    fn current_str(&self) -> Result<&str, ParserError> {
-        std::str::from_utf8(self.current_bytes()).map_err(|_| ParserError::InvalidUtf8)
+    fn current_str(&self) -> ParseResult<&str> {
+        std::str::from_utf8(self.current_bytes()).map_err(|_| self.error(ParserError::InvalidUtf8))
     }
 
-    fn parse_literal_token(&self) -> Result<Option<Literal>, ParserError> {
+    fn parse_literal_token(&self) -> ParseResult<Option<Literal>> {
         let lit = match self.current_token.kind {
             TokenKind::Int => {
                 let s = self.current_str()?;
-                let value: i64 = s.parse().map_err(|_| ParserError::IntOverflow)?;
+                let value: i64 = s
+                    .parse()
+                    .map_err(|_| self.error(ParserError::IntegerLiteralOverflow))?;
                 Literal::Int(value)
             }
             TokenKind::True => Literal::Bool(true),
@@ -558,5 +601,12 @@ impl<'a> Parser<'a> {
         };
 
         Ok(Some(lit))
+    }
+
+    fn error(&self, kind: ParserError) -> SpannedError<ParserError> {
+        SpannedError {
+            kind,
+            span: self.current_token.span,
+        }
     }
 }

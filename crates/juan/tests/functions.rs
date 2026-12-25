@@ -3,6 +3,8 @@ mod common;
 use common::run;
 use juan_compiler::error::CompilerError;
 use juan_lang::{Value, error::JuanError};
+use juan_lexer::tokens::TokenKind;
+use juan_parser::error::ParserError;
 use juan_vm::error::VMError;
 
 #[test]
@@ -167,4 +169,36 @@ fn recursive_calls_preserve_each_frames_locals() {
         }
         fn main(): i32 => sum(5)";
     assert_eq!(run(source).unwrap(), Value::I32(15));
+}
+
+#[test]
+fn top_level_statement_requires_a_declaration() {
+    let source = "module test\nlet x: i32 = 1";
+    assert!(matches!(
+        common::parser_error(source, source.find("let").unwrap(), "let"),
+        ParserError::ExpectedDeclaration {
+            found: TokenKind::Let
+        }
+    ));
+}
+
+#[test]
+fn missing_parenthesis_identifies_the_innermost_open_list_or_group() {
+    for line in [
+        "fn main(",
+        "fn main(x: i32",
+        "fn main(): i32 => f(1",
+        "fn main(): i32 { f( }",
+        "fn main(): i32 => f((2",
+    ] {
+        let source = format!("module test\n{line}");
+        let found = if line.ends_with('}') { "}" } else { "" };
+        match common::parser_error(&source, source.len() - found.len(), found) {
+            ParserError::UnclosedDelimiter {
+                opening,
+                expected: TokenKind::RParen,
+            } => assert_eq!(opening.unpack::<usize>(), (source.rfind('(').unwrap(), 1)),
+            other => panic!("{line}: {other:?}"),
+        }
+    }
 }
