@@ -12,7 +12,6 @@ pub struct VM {
 mod call_frame;
 pub mod error;
 pub mod value;
-mod vm_module;
 
 impl VM {
     pub fn new() -> Self {
@@ -36,11 +35,11 @@ impl VM {
 
     fn get_module(&self, module_name: &str) -> Result<(&u32, &CompiledModule), VMError> {
         let Some(module_id) = self.modules_lookup.get(module_name) else {
-            return Err(VMError::InvalidModulePath(module_name.to_string()));
+            return Err(VMError::ModuleNotFound(module_name.to_string()));
         };
 
         let Some(module) = self.modules.get(*module_id as usize) else {
-            return Err(VMError::InvalidModulePath(module_name.to_string()));
+            return Err(VMError::ModuleNotFound(module_name.to_string()));
         };
 
         Ok((module_id, module))
@@ -54,11 +53,17 @@ impl VM {
         let (module_id, module) = self.get_module(module_name)?;
 
         let Some(func_id) = module.lookup.get(func_name) else {
-            return Err(VMError::InvalidFunctionName(func_name.to_string()));
+            return Err(VMError::FunctionNotFound {
+                module: module_name.to_string(),
+                name: func_name.to_string(),
+            });
         };
 
         let Some(function) = module.functions.get(*func_id as usize) else {
-            return Err(VMError::InvalidFunctionName(func_name.to_string()));
+            return Err(VMError::FunctionNotFound {
+                module: module_name.to_string(),
+                name: func_name.to_string(),
+            });
         };
 
         let mut stack = Vec::new();
@@ -139,7 +144,7 @@ impl VM {
                     };
 
                     let Some(function) = module.functions.get(func_id as usize) else {
-                        return Err(VMError::InvalidFunctionName(func_name.to_string()));
+                        return Err(VMError::InvalidFunctionId(func_id));
                     };
 
                     let target_len = stack_base + function.local_count as usize;
@@ -185,7 +190,12 @@ impl VM {
 
                     match operand.checked_neg() {
                         Some(i) => stack.push(Value::I32(i)),
-                        None => return Err(VMError::UnaryIntegerOverflow(operand, '-')),
+                        None => {
+                            return Err(VMError::UnaryIntegerOverflow {
+                                operand,
+                                op_char: '-',
+                            });
+                        }
                     }
                 }
 
@@ -221,7 +231,7 @@ impl VM {
 
                     match res {
                         Some(a) => stack.push(Value::I32(a)),
-                        None => return Err(VMError::IntegerOverflow(lhs, rhs, op_char)),
+                        None => return Err(VMError::IntegerOverflow { lhs, rhs, op_char }),
                     }
                 }
 
@@ -231,7 +241,10 @@ impl VM {
                         Value::I32(b) => self.pop_i32(&mut stack)? == b,
                         Value::Bool(b) => self.pop_bool(&mut stack)? == b,
                         Value::Unit => {
-                            return Err(VMError::InvalidOperandType(Type::Unit, Type::I32));
+                            return Err(VMError::InvalidOperandType {
+                                got: Type::Unit,
+                                expected: Type::I32,
+                            });
                         }
                     };
                     let result = match op {
@@ -258,7 +271,7 @@ impl VM {
                 }
 
                 Ok(Opcode::Return) => {
-                    let frame = call_frames.pop().ok_or(VMError::StackUnderflow)?;
+                    let frame = call_frames.pop().ok_or(VMError::CallFrameUnderflow)?;
 
                     if stack.len() <= frame.stack_base {
                         return Err(VMError::StackUnderflow);
@@ -312,14 +325,20 @@ impl VM {
     fn pop_i32(&self, stack: &mut Vec<Value>) -> Result<i32, VMError> {
         match stack.pop().ok_or(VMError::StackUnderflow)? {
             Value::I32(i) => Ok(i),
-            invalid => Err(VMError::InvalidOperandType(invalid.kind(), Type::I32)),
+            invalid => Err(VMError::InvalidOperandType {
+                got: invalid.kind(),
+                expected: Type::I32,
+            }),
         }
     }
 
     fn pop_bool(&self, stack: &mut Vec<Value>) -> Result<bool, VMError> {
         match stack.pop().ok_or(VMError::StackUnderflow)? {
             Value::Bool(b) => Ok(b),
-            invalid => Err(VMError::InvalidOperandType(invalid.kind(), Type::Bool)),
+            invalid => Err(VMError::InvalidOperandType {
+                got: invalid.kind(),
+                expected: Type::Bool,
+            }),
         }
     }
 

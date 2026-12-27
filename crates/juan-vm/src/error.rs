@@ -9,14 +9,14 @@ pub enum VMError {
     #[error("module already loaded: {0}")]
     ModuleAlreadyLoaded(String),
 
+    #[error("module not found: {0}")]
+    ModuleNotFound(String),
+
     #[error("invalid function path: {0}")]
     InvalidFunctionPath(String),
 
-    #[error("invalid module path: {0}")]
-    InvalidModulePath(String),
-
-    #[error("invalid function name: {0}")]
-    InvalidFunctionName(String),
+    #[error("function not found: {name} in module {module}")]
+    FunctionNotFound { module: String, name: String },
 
     #[error("invalid module ID: {0}")]
     InvalidModuleId(u32),
@@ -24,31 +24,31 @@ pub enum VMError {
     #[error("invalid function ID: {0}")]
     InvalidFunctionId(u32),
 
-    #[error("chunk already exists: {0}")]
-    ChunkAlreadyExists(String),
-
-    #[error("chunk doesn't exist: {0}")]
-    ChunkDoesntExist(String),
-
-    #[error("invalid Opcode: {0}")]
-    InvalidOpcode(u8),
-
-    #[error("invalid operand type: {0:?}, expected: {1:?}")]
-    InvalidOperandType(Type, Type),
+    #[error("invalid operand type: {got:?}, expected: {expected:?}")]
+    InvalidOperandType { expected: Type, got: Type },
 
     #[error("stack underflow")]
     StackUnderflow,
 
+    #[error("call frame underflow")]
+    CallFrameUnderflow,
+
+    #[error("invalid jump target: {target} (bytecode length {len})")]
+    InvalidJumpTarget { target: usize, len: usize },
+
+    #[error("argument count mismatch: expected {expected}, found {got}")]
+    ArityMismatch { expected: u32, got: u32 },
+
     #[error("invalid slot: {0}")]
     InvalidSlot(usize),
 
-    #[error("integer overflow: {0} {2} {1}")]
-    IntegerOverflow(i32, i32, char),
+    #[error("integer overflow: {lhs} {op_char} {rhs}")]
+    IntegerOverflow { lhs: i32, op_char: char, rhs: i32 },
 
-    #[error("integer overflow: {1}{0}")]
-    UnaryIntegerOverflow(i32, char),
+    #[error("integer overflow: {op_char}{operand}")]
+    UnaryIntegerOverflow { op_char: char, operand: i32 },
 
-    #[error("unexpected end of bytecode: {0}")]
+    #[error("unexpected end of bytecode at offset {0}")]
     UnexpectedEndOfBytecode(usize),
 
     #[error("division by 0")]
@@ -57,7 +57,7 @@ pub enum VMError {
     #[error("remainder by 0")]
     RemainderByZero,
 
-    #[error("try from slice error: {0}")]
+    #[error(transparent)]
     TryFromSlice(#[from] TryFromSliceError),
 
     #[error("try from primitive opcode error: {0}")]

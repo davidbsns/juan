@@ -4,13 +4,20 @@ fn foo(): i32 {
     10
 }
 
+fn add(x: i32, y: i32) {
+    x + y
+}
+
 fn main(): i32 {
     let x: i32 = foo()
 
-    let y: i32 = {
+    let y: i32 = if x == 10 {
         let x: i32 = 20
         x + 5
+    } else {
+        let x: i32 = 15
+        x + 10
     }
 
-    x + y
+    add(x, y)
 }

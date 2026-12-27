@@ -9,4 +9,3 @@ readme.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-num-traits.workspace = true

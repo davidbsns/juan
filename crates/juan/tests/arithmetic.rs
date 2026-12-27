@@ -73,7 +73,11 @@ fn binary_overflow_reports_both_operands_and_the_operator() {
         ("(-2147483647 - 1) % -1", i32::MIN, -1, '%'),
     ] {
         match eval(expr) {
-            Err(JuanError::VM(VMError::IntegerOverflow(a, b, operator))) => {
+            Err(JuanError::VM(VMError::IntegerOverflow {
+                lhs: a,
+                rhs: b,
+                op_char: operator,
+            })) => {
                 assert_eq!((a, b, operator), (left, right, op), "{expr}")
             }
             other => panic!("{expr}: expected integer overflow, got {other:?}"),
@@ -85,7 +89,10 @@ fn binary_overflow_reports_both_operands_and_the_operator() {
 fn negating_i32_min_overflows() {
     assert!(matches!(
         eval("-(-2147483647 - 1)"),
-        Err(JuanError::VM(VMError::UnaryIntegerOverflow(i32::MIN, '-')))
+        Err(JuanError::VM(VMError::UnaryIntegerOverflow {
+            operand: i32::MIN,
+            op_char: '-'
+        }))
     ));
 }
 
