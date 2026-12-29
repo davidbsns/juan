@@ -5,8 +5,8 @@ members = ["crates/*"]
 [workspace.package]
 edition = "2024"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/kaden-mk/juan"
-authors = ["kaden-mk"]
+repository = "https://github.com/davidbsns/juan"
+authors = ["davidbsns"]
 readme = "README.md"
 rust-version = "1.97"
 

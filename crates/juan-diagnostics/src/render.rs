@@ -1,4 +1,4 @@
-use ariadne::{Report, ReportKind, Source};
+use ariadne::{Config, IndexType, Report, ReportKind, Source};
 use juan_span::Span;
 
 pub enum Severity {
@@ -70,7 +70,10 @@ pub fn render(diagnostic: &Diagnostic, filename: &str, source: &str) {
         Severity::Error => ReportKind::Error,
     };
 
+    let config = Config::new().with_index_type(IndexType::Byte);
+
     let mut report = Report::build(kind, (filename, diagnostic.primary_span.range()))
+        .with_config(config)
         .with_message(diagnostic.message.clone());
 
     if let Some(code) = diagnostic.code.clone() {

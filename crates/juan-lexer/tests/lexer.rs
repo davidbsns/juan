@@ -277,3 +277,25 @@ fn successive_errors_keep_byte_offsets_after_multibyte_characters() {
     assert_eq!(string.span.text(src), "\"");
     assert_eq!(lexer.next_token().unwrap().kind, Eof);
 }
+
+#[test]
+fn consecutive_invalid_characters_advance_one_scalar_at_a_time() {
+    let src = "é@🦀";
+    let mut lexer = Lexer::new(src);
+    for (offset, ch) in src.char_indices() {
+        let error = lexer.next_token().unwrap_err();
+        assert!(matches!(error.kind, LexerError::InvalidCharacter));
+        assert_eq!(error.span.range(), offset..offset + ch.len_utf8());
+    }
+    let eof = lexer.next_token().unwrap();
+    assert_eq!(eof.kind, Eof);
+    assert_eq!(eof.span.range(), src.len()..src.len());
+}
+
+#[test]
+fn carriage_return_only_pairs_with_an_immediately_following_line_feed() {
+    check(
+        "\r\r\n\n",
+        &[(Newline, "\r"), (Newline, "\r\n"), (Newline, "\n")],
+    );
+}

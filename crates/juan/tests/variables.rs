@@ -90,10 +90,11 @@ fn unused_initializer_still_runs() {
 
 #[test]
 fn local_indices_survive_the_u8_boundary() {
-    // Keep the whole function within the current 4095-byte span limit.
-    let mut body = String::new();
+    use std::fmt::Write;
+
+    let mut body = String::with_capacity(4096);
     for i in 0..255 {
-        body.push_str(&format!("let v{i}:i32=1\n"));
+        writeln!(body, "let v{i}:i32=1").unwrap();
     }
     body.push_str("let v255:i32=2\nlet v256:i32=3\nv0 * 100 + v255 * 10 + v256");
     assert_i32(&body, 123);

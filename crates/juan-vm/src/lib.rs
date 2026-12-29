@@ -66,6 +66,16 @@ impl VM {
             });
         };
 
+        let expected = function.signature.parameter_types.len() as u32;
+        let arg_count = 0;
+
+        if arg_count != expected {
+            return Err(VMError::ArityMismatch {
+                expected,
+                got: arg_count,
+            });
+        }
+
         let mut stack = Vec::new();
         let mut call_frames: Vec<CallFrame> = Vec::new();
 
@@ -107,24 +117,20 @@ impl VM {
                 // TODO: clean this up (im too sleepy)
                 Ok(Opcode::Jump) => {
                     let target = self.read_u32(&mut call_frame.ip, bytes)?;
-                    call_frame.ip = target as usize;
+                    self.jump(&mut call_frame.ip, target, bytes.len())?;
                 }
 
                 Ok(Opcode::JumpIfFalse) => {
                     let target = self.read_u32(&mut call_frame.ip, bytes)?;
-                    let condition = self.pop_bool(&mut stack)?;
-
-                    if !condition {
-                        call_frame.ip = target as usize;
+                    if !self.pop_bool(&mut stack)? {
+                        self.jump(&mut call_frame.ip, target, bytes.len())?;
                     }
                 }
 
                 Ok(Opcode::JumpIfTrue) => {
                     let target = self.read_u32(&mut call_frame.ip, bytes)?;
-                    let condition = self.pop_bool(&mut stack)?;
-
-                    if condition {
-                        call_frame.ip = target as usize;
+                    if self.pop_bool(&mut stack)? {
+                        self.jump(&mut call_frame.ip, target, bytes.len())?;
                     }
                 }
 
@@ -146,6 +152,15 @@ impl VM {
                     let Some(function) = module.functions.get(func_id as usize) else {
                         return Err(VMError::InvalidFunctionId(func_id));
                     };
+
+                    let expected = function.signature.parameter_types.len() as u32;
+
+                    if arg_count != expected {
+                        return Err(VMError::ArityMismatch {
+                            expected,
+                            got: arg_count,
+                        });
+                    }
 
                     let target_len = stack_base + function.local_count as usize;
                     if stack.len() < target_len {
@@ -351,5 +366,16 @@ impl VM {
             .get(func_id as usize)
             .ok_or_else(|| VMError::InvalidFunctionId(func_id))?
             .chunk)
+    }
+
+    fn jump(&self, ip: &mut usize, target: u32, len: usize) -> Result<(), VMError> {
+        let target = target as usize;
+
+        if target >= len {
+            return Err(VMError::InvalidJumpTarget { target, len });
+        }
+
+        *ip = target;
+        Ok(())
     }
 }

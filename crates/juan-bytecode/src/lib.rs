@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 
-pub use juan_ast::SyntaxTree;
 use num_enum::TryFromPrimitive;
 use serde::{Deserialize, Serialize};
 

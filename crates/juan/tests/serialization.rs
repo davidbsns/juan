@@ -1,3 +1,5 @@
+use std::sync::LazyLock;
+
 use juan_bytecode::{CompiledModule, Type, error::DecodeError};
 use juan_lang::{VM, Value, compile};
 
@@ -9,6 +11,9 @@ const SOURCE: &str = "module example
     }
     fn flag(): bool => true
     fn empty() {}";
+
+// Reuse immutable bytes while decoding a fresh module for each test.
+static EXAMPLE: LazyLock<Vec<u8>> = LazyLock::new(|| compile(SOURCE).unwrap().to_bytes().unwrap());
 
 fn round_trip(source: &str) -> CompiledModule {
     let bytes = compile(source).unwrap().to_bytes().unwrap();
@@ -31,7 +36,7 @@ fn decoded_functions_keep_their_order_names_slots_and_instructions() {
 
 #[test]
 fn decoded_signatures_preserve_parameter_order_and_return_types() {
-    let module = round_trip(SOURCE);
+    let module = CompiledModule::from_bytes(&EXAMPLE).unwrap();
     let signature = &module.functions[module.lookup["choose"] as usize].signature;
     assert!(matches!(
         signature.parameter_types.as_slice(),
@@ -52,7 +57,8 @@ fn decoded_signatures_preserve_parameter_order_and_return_types() {
 #[test]
 fn decoded_module_runs_by_name_in_a_fresh_vm() {
     let mut vm = VM::new();
-    vm.load(round_trip(SOURCE)).unwrap();
+    vm.load(CompiledModule::from_bytes(&EXAMPLE).unwrap())
+        .unwrap();
     for (name, expected) in [
         ("main", Value::I32(-9)),
         ("flag", Value::Bool(true)),
@@ -79,14 +85,14 @@ fn decoded_recursive_calls_use_their_own_modules_ids() {
 
 #[test]
 fn repeated_round_trips_produce_stable_bytes() {
-    let bytes = compile(SOURCE).unwrap().to_bytes().unwrap();
-    let decoded = CompiledModule::from_bytes(&bytes).unwrap();
+    let bytes = EXAMPLE.as_slice();
+    let decoded = CompiledModule::from_bytes(bytes).unwrap();
     assert_eq!(decoded.to_bytes().unwrap(), bytes);
 }
 
 #[test]
 fn bad_magic_rejects_an_otherwise_valid_module() {
-    let mut bytes = compile(SOURCE).unwrap().to_bytes().unwrap();
+    let mut bytes = EXAMPLE.to_vec();
     bytes[0] ^= 1;
     assert!(matches!(
         CompiledModule::from_bytes(&bytes),
@@ -96,7 +102,7 @@ fn bad_magic_rejects_an_otherwise_valid_module() {
 
 #[test]
 fn unsupported_format_reports_the_encoded_version() {
-    let mut bytes = compile(SOURCE).unwrap().to_bytes().unwrap();
+    let mut bytes = EXAMPLE.to_vec();
     let start = b"JUAN".len();
     bytes[start..start + 2].copy_from_slice(&0x1234u16.to_le_bytes());
     assert!(matches!(
@@ -107,7 +113,7 @@ fn unsupported_format_reports_the_encoded_version() {
 
 #[test]
 fn every_truncated_prefix_of_a_real_module_is_rejected() {
-    let bytes = compile(SOURCE).unwrap().to_bytes().unwrap();
+    let bytes = EXAMPLE.as_slice();
     let header_len = b"JUAN".len() + size_of::<u16>();
     for end in 0..bytes.len() {
         match CompiledModule::from_bytes(&bytes[..end]) {
@@ -116,4 +122,21 @@ fn every_truncated_prefix_of_a_real_module_is_rejected() {
             other => panic!("unexpected result for {end} bytes: {other:?}"),
         }
     }
+}
+
+#[test]
+fn empty_module_round_trips_without_inventing_an_entry_point() {
+    let module = round_trip("module empty");
+    assert_eq!(module.name, "empty");
+    assert!(module.functions.is_empty());
+    assert!(module.lookup.is_empty());
+}
+
+#[test]
+fn function_zero_remains_callable_after_decoding() {
+    let module = round_trip("module test\nfn only(): i32 => 0");
+    assert_eq!(module.lookup.get("only"), Some(&0));
+    let mut vm = VM::new();
+    vm.load(module).unwrap();
+    assert_eq!(vm.call("test.only".into()).unwrap(), Value::I32(0));
 }

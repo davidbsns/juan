@@ -52,7 +52,6 @@ dependencies = [
 name = "juan-bytecode"
 version = "0.1.0"
 dependencies = [
- "juan-ast",
  "num_enum",
  "postcard",
  "serde",
@@ -66,6 +65,8 @@ dependencies = [
  "juan-ast",
  "juan-bytecode",
  "juan-diagnostics",
+ "juan-lexer",
+ "juan-parser",
  "juan-span",
  "thiserror",
 ]

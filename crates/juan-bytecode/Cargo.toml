@@ -9,7 +9,6 @@ readme.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-juan-ast.workspace = true
 num_enum.workspace = true
 serde.workspace = true
 postcard.workspace = true

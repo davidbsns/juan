@@ -5,7 +5,7 @@ use juan_lang::Value;
 use juan_parser::error::ParserError;
 
 #[track_caller]
-fn check(expr: &str, expected: bool) {
+fn check(expr: impl std::fmt::Display, expected: bool) {
     let source = format!("module test\nfn main(): bool => {expr}");
     assert_eq!(run(&source).unwrap(), Value::Bool(expected), "{expr}");
 }
@@ -28,8 +28,8 @@ fn logical_not_can_be_nested() {
 fn boolean_equality_truth_table() {
     for a in [false, true] {
         for b in [false, true] {
-            check(&format!("{a} == {b}"), a == b);
-            check(&format!("{a} != {b}"), a != b);
+            check(format_args!("{a} == {b}"), a == b);
+            check(format_args!("{a} != {b}"), a != b);
         }
     }
 }
@@ -45,7 +45,7 @@ fn all_comparisons_handle_less_equal_and_greater_operands() {
             ("==", a == b),
             ("!=", a != b),
         ] {
-            check(&format!("{a} {op} {b}"), expected);
+            check(format_args!("{a} {op} {b}"), expected);
         }
     }
 }
