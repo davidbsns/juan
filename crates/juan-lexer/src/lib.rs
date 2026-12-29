@@ -156,7 +156,7 @@ impl<'a> Lexer<'a> {
 
         if end < self.src.len() && self.src[end] == b'.' {
             let next_byte = self.src.get(end + 1).copied();
-            let is_next_digit = next_byte.map_or(false, |b| b.is_ascii_digit());
+            let is_next_digit = next_byte.is_some_and(|b| b.is_ascii_digit());
 
             if is_next_digit {
                 is_float = true;
@@ -199,7 +199,7 @@ impl<'a> Lexer<'a> {
         self.cursor = end;
 
         if let Some(kind) = KEYWORDS.get(ident) {
-            Ok(Token::new(kind.clone(), Span::new(start, end)))
+            Ok(Token::new(*kind, Span::new(start, end)))
         } else {
             Ok(Token::new(TokenKind::Identifier, Span::new(start, end)))
         }

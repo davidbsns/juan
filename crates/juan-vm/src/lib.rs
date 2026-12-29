@@ -13,6 +13,12 @@ mod call_frame;
 pub mod error;
 pub mod value;
 
+impl Default for VM {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl VM {
     pub fn new() -> Self {
         Self {
@@ -361,10 +367,10 @@ impl VM {
         Ok(&self
             .modules
             .get(module_id as usize)
-            .ok_or_else(|| VMError::InvalidModuleId(module_id))?
+            .ok_or(VMError::InvalidModuleId(module_id))?
             .functions
             .get(func_id as usize)
-            .ok_or_else(|| VMError::InvalidFunctionId(func_id))?
+            .ok_or(VMError::InvalidFunctionId(func_id))?
             .chunk)
     }
 

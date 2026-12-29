@@ -1,0 +1,7 @@
+module demo
+
+fn zero(): i32 => 0
+
+fn main(): i32 {
+    if true { 1 / zero() } else { 2 }
+}

@@ -1,0 +1,15 @@
+[package]
+name = "juan-dev"
+version = "0.0.0"
+edition.workspace = true
+publish = false
+
+[dependencies]
+thiserror.workspace = true
+juan-lexer.workspace = true
+juan-parser.workspace = true
+juan-compiler.workspace = true
+juan-bytecode.workspace = true
+juan-span.workspace = true
+juan-ast.workspace = true
+juan-diagnostics.workspace = true

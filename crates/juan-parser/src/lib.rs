@@ -157,7 +157,7 @@ impl<'a> Parser<'a> {
         let start_token = self.expect(TokenKind::Fn)?;
 
         let ident_token = self.expect(TokenKind::Identifier)?;
-        let name = ident_token.span.clone();
+        let name = ident_token.span;
 
         let mut params = vec![];
 
@@ -179,10 +179,10 @@ impl<'a> Parser<'a> {
             let type_end = type_token.span.end();
 
             let param = ParamDecl {
-                name: param_token.span.clone(),
+                name: param_token.span,
                 span: Span::new(start, type_end),
                 ty: TypeRef {
-                    name: type_token.span.clone(),
+                    name: type_token.span,
                 },
             };
 
@@ -206,7 +206,7 @@ impl<'a> Parser<'a> {
 
             let type_token = self.expect(TokenKind::Identifier)?;
             return_type = Some(TypeRef {
-                name: type_token.span.clone(),
+                name: type_token.span,
             });
         }
 
@@ -298,11 +298,11 @@ impl<'a> Parser<'a> {
         let end = self.tree[value].span.end();
 
         Ok(Stmt::VariableDecl {
-            name: var_token.span.clone(),
+            name: var_token.span,
             span: Span::new(start, end),
             value,
             var_type: TypeRef {
-                name: type_token.span.clone(),
+                name: type_token.span,
             },
         })
     }
@@ -521,9 +521,9 @@ impl<'a> Parser<'a> {
                     });
 
                     self.advance()?;
-                    return Ok(idx);
+                    Ok(idx)
                 } else {
-                    return Err(self.error(ParserError::InvalidLiteral));
+                    Err(self.error(ParserError::InvalidLiteral))
                 }
             }
 

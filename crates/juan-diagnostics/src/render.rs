@@ -76,11 +76,11 @@ pub fn render(diagnostic: &Diagnostic, filename: &str, source: &str) {
         .with_config(config)
         .with_message(diagnostic.message.clone());
 
-    if let Some(code) = diagnostic.code.clone() {
+    if let Some(code) = diagnostic.code {
         report = report.with_code(code);
     }
 
-    if let Some(help) = diagnostic.help.clone() {
+    if let Some(help) = diagnostic.help {
         report = report.with_help(help);
     }
 

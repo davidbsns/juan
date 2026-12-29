@@ -42,6 +42,12 @@ pub struct Chunk {
     generation: u32,
 }
 
+impl Default for Chunk {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Chunk {
     pub fn new() -> Self {
         Self {

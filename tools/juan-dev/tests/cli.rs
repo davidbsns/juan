@@ -1,0 +1,78 @@
+use std::process::Command;
+
+fn dev(args: &[&str], success: bool) -> String {
+    let output = Command::new(env!("CARGO_BIN_EXE_juan-dev"))
+        .args(args)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(
+        output.status.success(),
+        success,
+        "{args:?} {stdout} {stderr}"
+    );
+    assert!(!stderr.contains("panicked"), "{stderr}");
+    stdout + &stderr
+}
+
+const SAMPLE: &str = "tests/example.juan";
+
+#[test]
+fn tokens_show_ranges_kinds_and_escaped_text() {
+    let text = dev(&["tokens", SAMPLE], true);
+    assert!(text.lines().any(|line| line.starts_with("0..6")
+        && line.contains("Module")
+        && line.ends_with("\"module\"")));
+    assert!(text.contains("\\n"));
+    assert!(text.contains("Eof"));
+}
+
+#[test]
+fn ast_shows_named_expressions() {
+    let tree = dev(&["ast", SAMPLE], true);
+    for part in [
+        "Module demo",
+        "Function main",
+        "Binary Div",
+        "Identifier zero",
+    ] {
+        assert!(tree.contains(part), "{tree}");
+    }
+}
+
+#[test]
+fn disassembly_resolves_calls_and_jumps() {
+    let code = dev(&["bytecode", SAMPLE], true);
+    for part in [
+        "0000",
+        "JumpIfFalse",
+        "-> 00",
+        "#0 zero (0 args)",
+        "Div",
+        "Return",
+    ] {
+        assert!(code.contains(part), "{code}");
+    }
+}
+
+#[test]
+fn check_does_not_execute_division_by_zero() {
+    assert!(dev(&["check", SAMPLE], true).contains("Checked demo"));
+}
+
+#[test]
+fn span_uses_byte_start_and_length() {
+    assert!(dev(&["span", SAMPLE, "7", "4"], true).contains("Bytes 7..11"));
+    for offset in ["-1", "999", "4294967295"] {
+        assert!(dev(&["span", SAMPLE, offset, "4"], false).contains("invalid byte range"));
+    }
+}
+
+#[test]
+fn usage_and_file_errors_exit_cleanly() {
+    assert!(dev(&["--help"], true).contains("Usage"));
+    assert!(dev(&["tokens", SAMPLE, "extra"], false).contains("Usage"));
+    assert!(dev(&["check", "missing.juan"], false).contains("missing.juan"));
+    assert!(dev(&["tokens", "Cargo.toml"], false).contains("E0001"));
+}

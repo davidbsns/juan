@@ -72,6 +72,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "juan-dev"
+version = "0.0.0"
+dependencies = [
+ "juan-ast",
+ "juan-bytecode",
+ "juan-compiler",
+ "juan-diagnostics",
+ "juan-lexer",
+ "juan-parser",
+ "juan-span",
+ "thiserror",
+]
+
+[[package]]
 name = "juan-diagnostics"
 version = "0.1.0"
 dependencies = [

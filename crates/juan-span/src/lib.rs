@@ -24,6 +24,10 @@ impl Span {
         self.len as usize
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
     pub fn end(&self) -> usize {
         self.start as usize + self.len as usize
     }
