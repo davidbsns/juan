@@ -1,9 +1,10 @@
-use juan_bytecode::{CompiledFunction, CompiledModule, Opcode};
+use juan_bytecode::{CompiledFunction, CompiledModule, Instruction};
 use juan_sema::SemanticModule;
 
 use crate::func_compiler::FunctionCompiler;
 
 mod func_compiler;
+mod instruction_selection;
 
 pub struct Compiler;
 
@@ -29,7 +30,7 @@ impl Compiler {
             function_compiler.compile_expr(decl.body);
 
             let mut chunk = function_compiler.finish();
-            chunk.write_opcode(Opcode::Return);
+            chunk.emit(Instruction::Return {});
 
             functions.push(CompiledFunction {
                 name: decl.name.text(src).to_owned(),

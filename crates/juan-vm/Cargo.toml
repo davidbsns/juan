@@ -13,3 +13,6 @@ thiserror.workspace = true
 num_enum.workspace = true
 juan-bytecode.workspace = true
 juan-sema.workspace = true
+
+[dev-dependencies]
+postcard.workspace = true

@@ -1,10 +1,11 @@
 use std::convert::Infallible;
 
 use postcard::UnexpectedEnd;
+use thiserror::Error;
 
 pub type EncodeError = postcard::SerializerError<Infallible, Infallible>;
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, Error)]
 pub enum DecodeError {
     #[error("invalid bytecode header")]
     InvalidHeader,
@@ -14,4 +15,13 @@ pub enum DecodeError {
 
     #[error("deserialization failed: {0}")]
     Postcard(#[from] postcard::DeserializerError<UnexpectedEnd, Infallible>),
+}
+
+#[derive(Debug, Error)]
+pub enum InstructionError {
+    #[error("unexpected end of instruction")]
+    UnexpectedEnd,
+
+    #[error("invalid opcode: {0}")]
+    InvalidOpcode(u8),
 }

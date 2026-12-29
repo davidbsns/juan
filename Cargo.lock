@@ -156,6 +156,7 @@ dependencies = [
  "juan-bytecode",
  "juan-sema",
  "num_enum",
+ "postcard",
  "thiserror",
 ]
 

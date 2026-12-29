@@ -1,49 +1,100 @@
-use juan_bytecode::{Chunk, CompiledFunction, CompiledModule, Opcode, error::DecodeError};
+use juan_bytecode::{
+    Chunk, CompiledFunction, CompiledModule, Instruction,
+    Instruction::*,
+    JumpKind, Opcode,
+    error::{DecodeError, InstructionError},
+};
 use juan_sema::types::{FunctionSignature, Type};
 
+// Version 1 wire order. Keep independent of the generated opcode discriminants.
+const INSTRUCTIONS: [Instruction; 24] = [
+    PushInt { value: -42 },
+    PushUnit {},
+    PushBool { value: 1 },
+    LoadLocal { slot: 256 },
+    StoreLocal { slot: u32::MAX },
+    Add {},
+    Sub {},
+    Mul {},
+    Div {},
+    Rem {},
+    Neg {},
+    Not {},
+    Eq {},
+    Ne {},
+    Ge {},
+    Gt {},
+    Le {},
+    Lt {},
+    Pop {},
+    Call {
+        function: 42,
+        arguments: 2,
+    },
+    Jump { target: 123 },
+    JumpIfTrue { target: 456 },
+    JumpIfFalse { target: 789 },
+    Return {},
+];
+
 #[test]
-fn opcodes_occupy_one_byte_and_decode_to_the_original_instruction() {
-    use Opcode::*;
-    let ops = [
-        PushInt,
-        PushUnit,
-        PushBool,
-        LoadLocal,
-        StoreLocal,
-        Add,
-        Sub,
-        Mul,
-        Div,
-        Rem,
-        Neg,
-        Not,
-        Eq,
-        Ne,
-        Ge,
-        Gt,
-        Le,
-        Lt,
-        Pop,
-        Call,
-        Jump,
-        JumpIfTrue,
-        JumpIfFalse,
-        Return,
-    ];
+fn opcode_numbers_and_encoded_sizes_match_the_wire_format() {
+    assert_eq!(size_of::<Opcode>(), 1);
     let mut chunk = Chunk::new();
-    for op in ops {
-        chunk.write_opcode(op);
+    for (index, instruction) in INSTRUCTIONS.into_iter().enumerate() {
+        let start = chunk.bytes().len();
+        chunk.emit(instruction);
+        let op = instruction.opcode();
+        assert_eq!(chunk.bytes()[start], index as u8, "{op:?}");
+        assert_eq!(Opcode::try_from(index as u8).unwrap(), op);
+        assert_eq!(chunk.bytes().len() - start, op.size(), "{op:?}");
+        assert_eq!(op.name(), format!("{op:?}"));
     }
-    assert_eq!(chunk.bytes().len(), ops.len());
-    for (&byte, expected) in chunk.bytes().iter().zip(ops) {
-        assert_eq!(Opcode::try_from(byte).unwrap(), expected);
+}
+
+#[test]
+fn decoding_consumes_exactly_one_instruction_at_a_time() {
+    let mut bytes = Vec::new();
+    for instruction in INSTRUCTIONS {
+        instruction.encode(&mut bytes);
+    }
+    let mut remaining = bytes.as_slice();
+    for expected in INSTRUCTIONS {
+        let before = remaining.len();
+        assert_eq!(Instruction::decode(&mut remaining).unwrap(), expected);
+        assert_eq!(before - remaining.len(), expected.opcode().size());
+    }
+    assert!(remaining.is_empty());
+}
+
+#[test]
+fn truncated_instructions_leave_the_input_untouched() {
+    for instruction in INSTRUCTIONS {
+        let mut bytes = Vec::new();
+        instruction.encode(&mut bytes);
+        for len in 0..bytes.len() {
+            let mut input = &bytes[..len];
+            assert!(
+                matches!(
+                    Instruction::decode(&mut input),
+                    Err(InstructionError::UnexpectedEnd)
+                ),
+                "{instruction:?} at {len}"
+            );
+            assert_eq!(input, &bytes[..len]);
+        }
     }
 }
 
 #[test]
 fn invalid_opcode_preserves_the_offending_byte() {
-    let err = Opcode::try_from(0xff).unwrap_err();
-    assert_eq!(err.number, 0xff);
+    assert_eq!(Opcode::try_from(0xff).unwrap_err().number, 0xff);
+    let mut input = &[0xff, 0][..];
+    assert!(matches!(
+        Instruction::decode(&mut input),
+        Err(InstructionError::InvalidOpcode(0xff))
+    ));
+    assert_eq!(input, &[0xff, 0]);
 }
 
 #[test]
@@ -56,18 +107,20 @@ fn signed_operands_use_four_little_endian_bytes() {
         (i32::MAX, [0xff, 0xff, 0xff, 0x7f]),
     ] {
         let mut chunk = Chunk::new();
-        chunk.write_i32(value);
-        assert_eq!(chunk.bytes(), bytes, "{value}");
+        chunk.emit(PushInt { value });
+        assert_eq!(&chunk.bytes()[1..], bytes, "{value}");
     }
 }
 
 #[test]
 fn unsigned_operands_keep_the_high_bit_and_byte_order() {
     let mut chunk = Chunk::new();
-    chunk.write_u32(0xfedc_ba98);
-    chunk.write_u32(u32::MAX);
+    chunk.emit(Call {
+        function: 0xfedc_ba98,
+        arguments: u32::MAX,
+    });
     assert_eq!(
-        chunk.bytes(),
+        &chunk.bytes()[1..],
         [0x98, 0xba, 0xdc, 0xfe, 0xff, 0xff, 0xff, 0xff]
     );
 }
@@ -76,20 +129,24 @@ fn unsigned_operands_keep_the_high_bit_and_byte_order() {
 fn byte_operands_round_trip_every_bit_pattern() {
     let mut chunk = Chunk::new();
     for byte in 0..=u8::MAX {
-        chunk.write_u8(byte);
+        chunk.emit(PushBool { value: byte });
     }
-    assert!(chunk.bytes().iter().copied().eq(0..=u8::MAX));
+    let mut input = chunk.bytes();
+    for value in 0..=u8::MAX {
+        assert_eq!(Instruction::decode(&mut input).unwrap(), PushBool { value });
+    }
+    assert!(input.is_empty());
 }
 
 #[test]
 fn mixed_width_instructions_have_no_padding() {
     let mut chunk = Chunk::new();
-    chunk.write_opcode(Opcode::PushBool);
-    chunk.write_u8(0);
-    chunk.write_opcode(Opcode::Call);
-    chunk.write_u32(256);
-    chunk.write_u32(1);
-    chunk.write_opcode(Opcode::Return);
+    chunk.emit(PushBool { value: 0 });
+    chunk.emit(Call {
+        function: 256,
+        arguments: 1,
+    });
+    chunk.emit(Return {});
     assert_eq!(
         chunk.bytes(),
         [
@@ -111,9 +168,13 @@ fn mixed_width_instructions_have_no_padding() {
 
 #[test]
 fn jump_placeholder_starts_immediately_after_the_opcode() {
-    for op in [Opcode::Jump, Opcode::JumpIfFalse, Opcode::JumpIfTrue] {
+    for (kind, op) in [
+        (JumpKind::Always, Opcode::Jump),
+        (JumpKind::IfFalse, Opcode::JumpIfFalse),
+        (JumpKind::IfTrue, Opcode::JumpIfTrue),
+    ] {
         let mut chunk = Chunk::new();
-        let offset = chunk.emit_jump(op);
+        let offset = chunk.emit_jump(kind);
         assert_eq!(offset, 1);
         assert_eq!(chunk.bytes(), [op as u8, 0, 0, 0, 0]);
         chunk.patch_jump(offset);
@@ -124,16 +185,15 @@ fn jump_placeholder_starts_immediately_after_the_opcode() {
 #[test]
 fn patching_one_branch_preserves_other_targets_and_instructions() {
     let mut chunk = Chunk::new();
-    chunk.write_opcode(Opcode::PushBool);
-    chunk.write_u8(1);
-    let otherwise = chunk.emit_jump(Opcode::JumpIfFalse);
-    chunk.write_opcode(Opcode::PushUnit);
-    let end = chunk.emit_jump(Opcode::Jump);
+    chunk.emit(PushBool { value: 1 });
+    let otherwise = chunk.emit_jump(JumpKind::IfFalse);
+    chunk.emit(PushUnit {});
+    let end = chunk.emit_jump(JumpKind::Always);
     chunk.patch_jump(otherwise);
     assert_eq!(&chunk.bytes()[end..end + 4], &[0; 4]);
-    chunk.write_opcode(Opcode::PushUnit);
+    chunk.emit(PushUnit {});
     chunk.patch_jump(end);
-    chunk.write_opcode(Opcode::Return);
+    chunk.emit(Return {});
     assert_eq!(
         chunk.bytes(),
         [
@@ -159,13 +219,13 @@ fn patching_one_branch_preserves_other_targets_and_instructions() {
 #[test]
 fn nested_jumps_can_be_patched_in_reverse_order_across_byte_boundary() {
     let mut chunk = Chunk::new();
-    let outer = chunk.emit_jump(Opcode::JumpIfFalse);
-    let inner = chunk.emit_jump(Opcode::JumpIfTrue);
+    let outer = chunk.emit_jump(JumpKind::IfFalse);
+    let inner = chunk.emit_jump(JumpKind::IfTrue);
     for _ in 10..255 {
-        chunk.write_opcode(Opcode::PushUnit);
+        chunk.emit(PushUnit {});
     }
     chunk.patch_jump(inner);
-    chunk.write_opcode(Opcode::Pop);
+    chunk.emit(Pop {});
     chunk.patch_jump(outer);
     assert_eq!(&chunk.bytes()[inner..inner + 4], &[255, 0, 0, 0]);
     assert_eq!(&chunk.bytes()[outer..outer + 4], &[0, 1, 0, 0]);
@@ -176,8 +236,8 @@ fn module(names: &[&str]) -> CompiledModule {
         .iter()
         .map(|name| {
             let mut chunk = Chunk::new();
-            chunk.write_opcode(Opcode::PushUnit);
-            chunk.write_opcode(Opcode::Return);
+            chunk.emit(PushUnit {});
+            chunk.emit(Return {});
             CompiledFunction {
                 name: (*name).into(),
                 signature: FunctionSignature {
@@ -222,12 +282,11 @@ fn stale_lookup_is_omitted_and_rebuilt_in_declaration_order() {
 fn serialization_preserves_patched_targets_and_multibyte_local_counts() {
     let mut original = module(&["test"]);
     let mut chunk = Chunk::new();
-    let target = chunk.emit_jump(Opcode::Jump);
-    chunk.write_opcode(Opcode::PushInt);
-    chunk.write_i32(-1);
+    let target = chunk.emit_jump(JumpKind::Always);
+    chunk.emit(PushInt { value: -1 });
     chunk.patch_jump(target);
-    chunk.write_opcode(Opcode::PushUnit);
-    chunk.write_opcode(Opcode::Return);
+    chunk.emit(PushUnit {});
+    chunk.emit(Return {});
     original.functions[0].chunk = chunk;
     for count in [0, 127, 128, 256, u32::MAX] {
         original.functions[0].local_count = count;

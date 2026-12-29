@@ -1,6 +1,8 @@
-use juan_ast::{Expr, ExprId, Literal, Op, Stmt, SyntaxTree, UnaryOp};
-use juan_bytecode::{Chunk, Opcode};
+use juan_ast::{Expr, ExprId, Literal, Stmt, SyntaxTree};
+use juan_bytecode::{Chunk, Instruction, JumpKind};
 use juan_sema::{Binding, SemanticFunction};
+
+use crate::instruction_selection::{binary_instruction, unary_instruction};
 
 pub(crate) struct FunctionCompiler<'a> {
     chunk: Chunk,
@@ -23,46 +25,23 @@ impl<'a> FunctionCompiler<'a> {
         match &node.expr {
             Expr::Literal(literal) => match literal {
                 Literal::Int(i) => {
-                    self.chunk.write_opcode(Opcode::PushInt);
-                    self.chunk.write_i32(*i as i32);
+                    self.chunk.emit(Instruction::PushInt { value: *i as i32 });
                 }
 
                 Literal::Bool(b) => {
-                    self.chunk.write_opcode(Opcode::PushBool);
-                    self.chunk.write_u8(*b as u8);
+                    self.chunk.emit(Instruction::PushBool { value: *b as u8 });
                 }
             },
 
             Expr::BinaryOp { op, left, right } => {
                 self.compile_expr(*left);
                 self.compile_expr(*right);
-
-                let opcode = match op {
-                    Op::Add => Opcode::Add,
-                    Op::Sub => Opcode::Sub,
-                    Op::Mul => Opcode::Mul,
-                    Op::Div => Opcode::Div,
-                    Op::Rem => Opcode::Rem,
-                    Op::Eq => Opcode::Eq,
-                    Op::Ne => Opcode::Ne,
-                    Op::Ge => Opcode::Ge,
-                    Op::Gt => Opcode::Gt,
-                    Op::Le => Opcode::Le,
-                    Op::Lt => Opcode::Lt,
-                };
-
-                self.chunk.write_opcode(opcode);
+                self.chunk.emit(binary_instruction(*op));
             }
 
             Expr::UnaryOp { op, operand } => {
                 self.compile_expr(*operand);
-
-                let opcode = match op {
-                    UnaryOp::Neg => Opcode::Neg,
-                    UnaryOp::Not => Opcode::Not,
-                };
-
-                self.chunk.write_opcode(opcode);
+                self.chunk.emit(unary_instruction(*op));
             }
 
             Expr::Block { statements, tail } => {
@@ -70,7 +49,7 @@ impl<'a> FunctionCompiler<'a> {
                     match stmt {
                         Stmt::ExprStmt(id) => {
                             self.compile_expr(*id);
-                            self.chunk.write_opcode(Opcode::Pop);
+                            self.chunk.emit(Instruction::Pop {})
                         }
 
                         Stmt::VariableDecl { name, value, .. } => {
@@ -78,8 +57,7 @@ impl<'a> FunctionCompiler<'a> {
 
                             let local = self.function.declarations[name];
 
-                            self.chunk.write_opcode(Opcode::StoreLocal);
-                            self.chunk.write_u32(local.0);
+                            self.chunk.emit(Instruction::StoreLocal { slot: local.0 });
                         }
                     }
                 }
@@ -87,7 +65,7 @@ impl<'a> FunctionCompiler<'a> {
                 if let Some(tail) = tail {
                     self.compile_expr(*tail);
                 } else {
-                    self.chunk.write_opcode(Opcode::PushUnit);
+                    self.chunk.emit(Instruction::PushUnit {});
                 }
             }
 
@@ -98,18 +76,18 @@ impl<'a> FunctionCompiler<'a> {
             } => {
                 self.compile_expr(*condition);
 
-                let else_jump = self.chunk.emit_jump(Opcode::JumpIfFalse);
+                let else_jump = self.chunk.emit_jump(JumpKind::IfFalse);
 
                 self.compile_expr(*then_branch);
 
-                let end_jump = self.chunk.emit_jump(Opcode::Jump);
+                let end_jump = self.chunk.emit_jump(JumpKind::Always);
 
                 self.chunk.patch_jump(else_jump);
 
                 if let Some(else_branch) = else_branch {
                     self.compile_expr(*else_branch);
                 } else {
-                    self.chunk.write_opcode(Opcode::PushUnit);
+                    self.chunk.emit(Instruction::PushUnit {});
                 }
 
                 self.chunk.patch_jump(end_jump);
@@ -120,8 +98,7 @@ impl<'a> FunctionCompiler<'a> {
                     unreachable!("expected local binding");
                 };
 
-                self.chunk.write_opcode(Opcode::LoadLocal);
-                self.chunk.write_u32(local.0);
+                self.chunk.emit(Instruction::LoadLocal { slot: local.0 });
             }
 
             // TODO: this currently only works for same-module calls
@@ -134,9 +111,10 @@ impl<'a> FunctionCompiler<'a> {
                     self.compile_expr(*arg);
                 }
 
-                self.chunk.write_opcode(Opcode::Call);
-                self.chunk.write_u32(func_id.0);
-                self.chunk.write_u32(args.len() as u32);
+                self.chunk.emit(Instruction::Call {
+                    function: func_id.0,
+                    arguments: args.len() as u32,
+                });
             }
         }
     }
