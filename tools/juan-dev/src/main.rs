@@ -10,13 +10,14 @@ use error::DevError;
 use juan_compiler::Compiler;
 use juan_lexer::Lexer;
 use juan_parser::Parser;
+use juan_sema::analyzer::Analyzer;
 
 const HELP: &str = "Usage: cargo dev <command> <file> [args...]
 
   tokens                 Show byte ranges, token kinds and source text
   ast                    Print the parsed expression tree
   bytecode               Disassemble each compiled function
-  check                  Compile without executing
+  check                  Check syntax and semantics without emitting bytecode
   span <start> <length>  Highlight a byte range (zero-based)";
 
 fn main() -> ExitCode {
@@ -33,12 +34,17 @@ fn main() -> ExitCode {
             ast::print(&parse(input)?, input);
             Ok(())
         }),
-        ["bytecode", file] => with_file(file, |input| bytecode::print(&compile(input)?)),
+        ["bytecode", file] => with_file(file, |input| {
+            let parsed = parse(input)?;
+            let module = Analyzer::new(&parsed, input).analyze()?;
+            bytecode::print(&Compiler::new().compile(module, input))
+        }),
         ["check", file] => with_file(file, |input| {
-            let module = compile(input)?;
+            let parsed = parse(input)?;
+            let module = Analyzer::new(&parsed, input).analyze()?;
             println!(
                 "Checked {} ({} functions)",
-                module.name,
+                parsed.decl.path_span.text(input),
                 module.functions.len()
             );
             Ok(())
@@ -53,10 +59,6 @@ fn main() -> ExitCode {
 fn parse(input: &str) -> Result<juan_ast::ParsedModule, DevError> {
     let mut lexer = Lexer::new(input);
     Ok(Parser::new(&mut lexer)?.parse()?)
-}
-
-fn compile(input: &str) -> Result<juan_bytecode::CompiledModule, DevError> {
-    Ok(Compiler::new().compile(&parse(input)?, input)?)
 }
 
 fn with_file(file: &str, run: impl FnOnce(&str) -> Result<(), DevError>) -> ExitCode {

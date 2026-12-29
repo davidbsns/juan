@@ -5,12 +5,12 @@ use juan_diagnostics::{
 use juan_span::Span;
 use thiserror::Error;
 
-pub type CompileResult<T> = Result<T, SpannedError<CompilerError>>;
+pub type SemaResult<T> = Result<T, SpannedError<SemaError>>;
 
-#[derive(Debug, Error)]
-pub enum CompilerError {
-    #[error("duplicate parameter name: {0}")]
-    DuplicateParameterName(String),
+#[derive(Error, Debug)]
+pub enum SemaError {
+    #[error("unknown type: {0}")]
+    UnknownType(String),
 
     #[error("duplicate function name: {0}")]
     DuplicateFunctionName(String),
@@ -18,11 +18,11 @@ pub enum CompilerError {
     #[error("duplicate variable name in scope: {0}")]
     DuplicateVariableName(String),
 
-    #[error("undefined variable: {0}")]
-    UndefinedVariable(String),
-
     #[error("unknown function: {0}")]
     UnknownFunction(String),
+
+    #[error("undefined variable: {0}")]
+    UndefinedVariable(String),
 
     #[error("invalid call target")]
     InvalidCallee,
@@ -34,19 +34,19 @@ pub enum CompilerError {
         actual: u32,
     },
 
-    #[error("unknown type: {0}")]
-    UnknownType(String),
+    #[error("duplicate parameter name: {0}")]
+    DuplicateParameterName(String),
 }
 
-impl IntoDiagnostic for CompilerError {
-    fn into_diagnostic(self, span: Span) -> juan_diagnostics::render::Diagnostic {
+impl IntoDiagnostic for SemaError {
+    fn into_diagnostic(self, span: Span) -> Diagnostic {
         let msg = self.to_string();
 
         match self {
-            Self::DuplicateParameterName(name) => Diagnostic::error(span, msg).code("E0201").label(
-                span,
-                &format!("parameter `{name}` is already declared in this signature"),
-            ),
+            Self::UnknownType(ty) => Diagnostic::error(span, msg)
+                .code("E0208")
+                .label(span, &format!("unrecognized type `{ty}`"))
+                .help("Use a supported type such as `i32` or `bool`."),
 
             Self::DuplicateFunctionName(name) => Diagnostic::error(span, msg).code("E0202").label(
                 span,
@@ -62,10 +62,6 @@ impl IntoDiagnostic for CompilerError {
                 .code("E0204")
                 .label(span, &format!("no variable named `{name}` in scope")),
 
-            Self::UnknownFunction(name) => Diagnostic::error(span, msg)
-                .code("E0205")
-                .label(span, &format!("no function named `{name}` in this module")),
-
             Self::InvalidCallee => Diagnostic::error(span, msg)
                 .code("E0206")
                 .label(span, "expected a function identifier")
@@ -80,10 +76,14 @@ impl IntoDiagnostic for CompilerError {
                 &format!("`{name}` takes {expected} arguments, not {actual}"),
             ),
 
-            Self::UnknownType(ty) => Diagnostic::error(span, msg)
-                .code("E0208")
-                .label(span, &format!("unrecognized type `{ty}`"))
-                .help("Use a supported type such as `i32` or `bool`."),
+            Self::UnknownFunction(name) => Diagnostic::error(span, msg)
+                .code("E0205")
+                .label(span, &format!("no function named `{name}` in this module")),
+
+            Self::DuplicateParameterName(name) => Diagnostic::error(span, msg).code("E0201").label(
+                span,
+                &format!("parameter `{name}` is already declared in this signature"),
+            ),
         }
     }
 }

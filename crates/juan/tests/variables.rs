@@ -1,7 +1,7 @@
-use juan_compiler::error::CompilerError;
 use juan_lang::{Value, error::JuanError};
 use juan_lexer::tokens::TokenKind;
 use juan_parser::error::ParserError;
+use juan_sema::error::SemaError;
 use juan_vm::error::VMError;
 
 mod common;
@@ -112,8 +112,8 @@ fn duplicate_variable_is_rejected() {
         }
     "#;
     let offset = source.rfind("let x").unwrap() + "let ".len();
-    let err = common::compiler_error(source, offset, "x");
-    assert!(matches!(err, CompilerError::DuplicateVariableName(s) if s == "x"));
+    let err = common::sema_error(source, offset, "x");
+    assert!(matches!(err, SemaError::DuplicateVariableName(s) if s == "x"));
 }
 
 #[test]
@@ -126,9 +126,9 @@ fn reads_require_an_existing_binding() {
         let source = format!("module test\nfn main(): i32 {{\n{body}\n}}");
         let match_start = source.find(needle).unwrap();
         let offset = match_start + needle.find(expected).unwrap();
-        let err = common::compiler_error(&source, offset, expected);
+        let err = common::sema_error(&source, offset, expected);
         match err {
-            CompilerError::UndefinedVariable(name) => assert_eq!(name, expected, "{body}"),
+            SemaError::UndefinedVariable(name) => assert_eq!(name, expected, "{body}"),
             other => panic!("{body}\nexpected unknown identifier {expected}, got {other:?}"),
         }
     }

@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use juan_sema::types::FunctionSignature;
 use num_enum::TryFromPrimitive;
 use serde::{Deserialize, Serialize};
 
@@ -89,19 +90,6 @@ impl Chunk {
     pub fn bytes(&self) -> &[u8] {
         &self.bytes
     }
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-pub enum Type {
-    I32,
-    Bool,
-    Unit,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-pub struct FunctionSignature {
-    pub parameter_types: Vec<Type>,
-    pub return_type: Type,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

@@ -1,6 +1,7 @@
 use std::array::TryFromSliceError;
 
-use juan_bytecode::{Opcode, Type};
+use juan_bytecode::Opcode;
+use juan_sema::types::Type;
 use num_enum::TryFromPrimitiveError;
 use thiserror::Error;
 

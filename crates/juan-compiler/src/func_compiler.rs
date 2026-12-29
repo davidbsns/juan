@@ -1,64 +1,41 @@
-use std::collections::HashMap;
-
 use juan_ast::{Expr, ExprId, Literal, Op, Stmt, SyntaxTree, UnaryOp};
 use juan_bytecode::{Chunk, Opcode};
-use juan_diagnostics::error::SpannedError;
-
-use crate::{
-    error::{CompileResult, CompilerError},
-    func_table::FunctionTable,
-};
+use juan_sema::{Binding, SemanticFunction};
 
 pub(crate) struct FunctionCompiler<'a> {
     chunk: Chunk,
     ast: &'a SyntaxTree,
-    src: &'a str,
-    functions: &'a FunctionTable,
-    scopes: Vec<HashMap<&'a str, u32>>,
-    next_slot: u32,
-}
-
-pub(crate) struct CompiledBody {
-    pub chunk: Chunk,
-    pub local_count: u32,
+    function: &'a SemanticFunction,
 }
 
 impl<'a> FunctionCompiler<'a> {
-    pub fn new(
-        ast: &'a SyntaxTree,
-        src: &'a str,
-        functions: &'a FunctionTable,
-        locals: HashMap<&'a str, u32>,
-    ) -> Self {
+    pub fn new(ast: &'a SyntaxTree, function: &'a SemanticFunction) -> Self {
         Self {
             chunk: Chunk::new(),
             ast,
-            src,
-            functions,
-            scopes: vec![locals.clone()],
-            next_slot: locals.len() as u32,
+            function,
         }
     }
 
-    pub fn compile_expr(&mut self, id: ExprId) -> CompileResult<()> {
+    pub fn compile_expr(&mut self, id: ExprId) {
         let node = &self.ast[id];
 
-        match node.expr.clone() {
+        match &node.expr {
             Expr::Literal(literal) => match literal {
                 Literal::Int(i) => {
                     self.chunk.write_opcode(Opcode::PushInt);
-                    self.chunk.write_i32(i as i32);
+                    self.chunk.write_i32(*i as i32);
                 }
 
                 Literal::Bool(b) => {
                     self.chunk.write_opcode(Opcode::PushBool);
-                    self.chunk.write_u8(b as u8);
+                    self.chunk.write_u8(*b as u8);
                 }
             },
 
             Expr::BinaryOp { op, left, right } => {
-                self.compile_expr(left)?;
-                self.compile_expr(right)?;
+                self.compile_expr(*left);
+                self.compile_expr(*right);
 
                 let opcode = match op {
                     Op::Add => Opcode::Add,
@@ -78,7 +55,7 @@ impl<'a> FunctionCompiler<'a> {
             }
 
             Expr::UnaryOp { op, operand } => {
-                self.compile_expr(operand)?;
+                self.compile_expr(*operand);
 
                 let opcode = match op {
                     UnaryOp::Neg => Opcode::Neg,
@@ -89,46 +66,29 @@ impl<'a> FunctionCompiler<'a> {
             }
 
             Expr::Block { statements, tail } => {
-                self.scopes.push(HashMap::new());
                 for stmt in statements {
                     match stmt {
                         Stmt::ExprStmt(id) => {
-                            self.compile_expr(id)?;
+                            self.compile_expr(*id);
                             self.chunk.write_opcode(Opcode::Pop);
                         }
+
                         Stmt::VariableDecl { name, value, .. } => {
-                            self.compile_expr(value)?;
+                            self.compile_expr(*value);
 
-                            let slot = self.next_slot;
-                            let name_str = name.text(self.src);
-
-                            let scope = self.scopes.last_mut().unwrap();
-
-                            if scope.contains_key(name_str) {
-                                return Err(SpannedError {
-                                    kind: CompilerError::DuplicateVariableName(
-                                        name_str.to_string(),
-                                    ),
-                                    span: name,
-                                });
-                            }
-
-                            scope.insert(name_str, slot);
+                            let local = self.function.declarations[name];
 
                             self.chunk.write_opcode(Opcode::StoreLocal);
-                            self.chunk.write_u32(slot);
-
-                            self.next_slot += 1;
+                            self.chunk.write_u32(local.0);
                         }
                     }
                 }
 
                 if let Some(tail) = tail {
-                    self.compile_expr(tail)?;
+                    self.compile_expr(*tail);
                 } else {
                     self.chunk.write_opcode(Opcode::PushUnit);
                 }
-                self.scopes.pop();
             }
 
             Expr::If {
@@ -136,18 +96,18 @@ impl<'a> FunctionCompiler<'a> {
                 then_branch,
                 else_branch,
             } => {
-                self.compile_expr(condition)?;
+                self.compile_expr(*condition);
 
                 let else_jump = self.chunk.emit_jump(Opcode::JumpIfFalse);
 
-                self.compile_expr(then_branch)?;
+                self.compile_expr(*then_branch);
 
                 let end_jump = self.chunk.emit_jump(Opcode::Jump);
 
                 self.chunk.patch_jump(else_jump);
 
                 if let Some(else_branch) = else_branch {
-                    self.compile_expr(else_branch)?;
+                    self.compile_expr(*else_branch);
                 } else {
                     self.chunk.write_opcode(Opcode::PushUnit);
                 }
@@ -156,88 +116,32 @@ impl<'a> FunctionCompiler<'a> {
             }
 
             Expr::Identifier => {
-                let ident_name = node.span.text(self.src);
-
-                // TODO: error handling
-                let slot = self
-                    .scopes
-                    .iter()
-                    .rev()
-                    .find_map(|scope| scope.get(ident_name))
-                    .copied()
-                    .ok_or(SpannedError {
-                        kind: CompilerError::UndefinedVariable(ident_name.to_string()),
-                        span: node.span,
-                    })?;
+                let Binding::Local(local) = &self.function.bindings[&id] else {
+                    unreachable!("expected local binding");
+                };
 
                 self.chunk.write_opcode(Opcode::LoadLocal);
-                self.chunk.write_u32(slot);
+                self.chunk.write_u32(local.0);
             }
 
             // TODO: this currently only works for same-module calls
             Expr::Call { callee, args } => {
-                let node = &self.ast[callee];
-                if !matches!(node.expr, Expr::Identifier) {
-                    return Err(SpannedError {
-                        kind: CompilerError::InvalidCallee,
-                        span: node.span,
-                    });
-                }
-
-                let func_name = self.get_func_name(callee);
-                let name = func_name.to_owned();
-                let func_id = self.functions.get_id(func_name);
-
-                let Some(func_id) = func_id else {
-                    return Err(SpannedError {
-                        kind: CompilerError::UnknownFunction(name),
-                        span: node.span,
-                    });
+                let Binding::Function(func_id) = &self.function.bindings[callee] else {
+                    unreachable!("expected function binding");
                 };
 
-                let func = self.functions.get_from_id(func_id);
-
-                let Some(func) = func else {
-                    return Err(SpannedError {
-                        kind: CompilerError::UnknownFunction(name),
-                        span: node.span,
-                    });
-                };
-
-                if args.len() != func.params.len() {
-                    return Err(SpannedError {
-                        kind: CompilerError::ArgumentCountMismatch {
-                            name,
-                            expected: func.params.len() as u32,
-                            actual: args.len() as u32,
-                        },
-                        span: node.span,
-                    });
-                }
-
-                for arg in &args {
-                    self.compile_expr(*arg)?;
+                for arg in args {
+                    self.compile_expr(*arg);
                 }
 
                 self.chunk.write_opcode(Opcode::Call);
-                self.chunk.write_u32(func_id);
+                self.chunk.write_u32(func_id.0);
                 self.chunk.write_u32(args.len() as u32);
             }
         }
-
-        Ok(())
     }
 
-    fn get_func_name(&self, id: ExprId) -> &str {
-        let node = &self.ast[id];
-
-        node.span.text(self.src)
-    }
-
-    pub fn finish(self) -> CompiledBody {
-        CompiledBody {
-            chunk: self.chunk,
-            local_count: self.next_slot,
-        }
+    pub fn finish(self) -> Chunk {
+        self.chunk
     }
 }

@@ -1,15 +1,15 @@
 mod common;
 
 use common::run;
-use juan_compiler::error::CompilerError;
 use juan_lang::Value;
+use juan_sema::error::SemaError;
 
 #[track_caller]
 fn assert_hidden(source: &str, expected: &str) {
     let offset = source.rfind(expected).unwrap();
-    let err = common::compiler_error(source, offset, expected);
+    let err = common::sema_error(source, offset, expected);
     match err {
-        CompilerError::UndefinedVariable(name) => assert_eq!(name, expected, "{source}"),
+        SemaError::UndefinedVariable(name) => assert_eq!(name, expected, "{source}"),
         other => panic!("{source}\nexpected {expected} to be out of scope, got {other:?}"),
     }
 }
@@ -242,9 +242,9 @@ fn duplicate_checks_apply_to_each_scope_independently() {
     ] {
         let source = format!("module test\nfn main(): i32 {{\n{body}\n}}");
         let offset = source.rfind("let x").unwrap() + "let ".len();
-        let err = common::compiler_error(&source, offset, "x");
+        let err = common::sema_error(&source, offset, "x");
         match err {
-            CompilerError::DuplicateVariableName(name) => assert_eq!(name, "x", "{body}"),
+            SemaError::DuplicateVariableName(name) => assert_eq!(name, "x", "{body}"),
             other => panic!("{body}\nexpected duplicate variable x, got {other:?}"),
         }
     }

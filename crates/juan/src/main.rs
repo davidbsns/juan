@@ -1,23 +1,13 @@
 use std::fs;
 use std::path::Path;
 
-use juan_compiler::Compiler;
 use juan_diagnostics::render::render;
-use juan_lexer::Lexer;
-use juan_parser::Parser;
+use juan_lang::compile;
+use juan_lang::error::JuanError;
 use juan_vm::VM;
 
-mod error;
-
-use crate::error::JuanError;
-
 fn run(input: &str) -> Result<(), JuanError> {
-    let mut lexer = Lexer::new(input);
-    let module = Parser::new(&mut lexer)?.parse()?;
-
-    let compiler = Compiler::new();
-
-    let module = compiler.compile(&module, input)?;
+    let module = compile(input)?;
 
     let mut vm = VM::new();
     vm.load(module)?;
@@ -40,7 +30,7 @@ fn main() {
 
             render(&diagnostic, &path.to_string_lossy(), &input);
         }
-        Err(JuanError::Compiler(err)) => {
+        Err(JuanError::Sema(err)) => {
             let diagnostic = err.into_diagnostic();
 
             render(&diagnostic, &path.to_string_lossy(), &input);

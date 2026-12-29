@@ -1,4 +1,4 @@
-use juan_bytecode::Type;
+use juan_sema::types::Type;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Value {

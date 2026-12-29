@@ -18,4 +18,5 @@ juan-compiler.workspace = true
 juan-vm.workspace = true
 juan-bytecode.workspace = true
 juan-diagnostics.workspace = true
+juan-sema.workspace = true
 thiserror.workspace = true

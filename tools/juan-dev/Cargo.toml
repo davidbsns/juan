@@ -9,6 +9,7 @@ thiserror.workspace = true
 juan-lexer.workspace = true
 juan-parser.workspace = true
 juan-compiler.workspace = true
+juan-sema.workspace = true
 juan-bytecode.workspace = true
 juan-span.workspace = true
 juan-ast.workspace = true

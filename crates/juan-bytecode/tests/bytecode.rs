@@ -1,6 +1,5 @@
-use juan_bytecode::{
-    Chunk, CompiledFunction, CompiledModule, FunctionSignature, Opcode, Type, error::DecodeError,
-};
+use juan_bytecode::{Chunk, CompiledFunction, CompiledModule, Opcode, error::DecodeError};
+use juan_sema::types::{FunctionSignature, Type};
 
 #[test]
 fn opcodes_occupy_one_byte_and_decode_to_the_original_instruction() {

@@ -19,6 +19,19 @@ fn dev(args: &[&str], success: bool) -> String {
 const SAMPLE: &str = "tests/example.juan";
 
 #[test]
+fn semantic_errors_block_check_and_bytecode_but_allow_ast_inspection() {
+    let file = "tests/undefined.juan";
+    assert!(dev(&["ast", file], true).contains("Identifier missing"));
+    for command in ["check", "bytecode"] {
+        let output = dev(&[command, file], false);
+        assert!(
+            output.contains("E0204") && output.contains("missing"),
+            "{output}"
+        );
+    }
+}
+
+#[test]
 fn tokens_show_ranges_kinds_and_escaped_text() {
     let text = dev(&["tokens", SAMPLE], true);
     assert!(text.lines().any(|line| line.starts_with("0..6")

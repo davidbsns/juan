@@ -1,10 +1,10 @@
 mod common;
 
 use common::run;
-use juan_compiler::error::CompilerError;
 use juan_lang::{Value, error::JuanError};
 use juan_lexer::tokens::TokenKind;
 use juan_parser::error::ParserError;
+use juan_sema::error::SemaError;
 use juan_vm::error::VMError;
 
 #[test]
@@ -99,8 +99,8 @@ fn argument_errors_propagate_even_when_parameter_is_unused() {
 fn unknown_callee_reports_its_name() {
     let source = "module test\nfn main(): i32 => missing(1)";
     let offset = source.find("missing").unwrap();
-    let err = common::compiler_error(source, offset, "missing");
-    assert!(matches!(err, CompilerError::UnknownFunction(name) if name == "missing"));
+    let err = common::sema_error(source, offset, "missing");
+    assert!(matches!(err, SemaError::UnknownFunction(name) if name == "missing"));
 }
 
 #[test]
@@ -110,9 +110,9 @@ fn arity_errors_report_expected_and_actual_counts() {
             "module test\nfn add(x: i32, y: i32): i32 => x + y\nfn main(): i32 => add({args})"
         );
         let offset = source.rfind("add(").unwrap();
-        let err = common::compiler_error(&source, offset, "add");
+        let err = common::sema_error(&source, offset, "add");
         match err {
-            CompilerError::ArgumentCountMismatch {
+            SemaError::ArgumentCountMismatch {
                 name,
                 expected,
                 actual: got,
@@ -126,16 +126,16 @@ fn arity_errors_report_expected_and_actual_counts() {
 fn duplicate_function_names_are_rejected() {
     let source = "module test\nfn main(): i32 => 1\nfn main(): i32 => 2";
     let offset = source.rfind("main").unwrap();
-    let err = common::compiler_error(source, offset, "main");
-    assert!(matches!(err, CompilerError::DuplicateFunctionName(name) if name == "main"));
+    let err = common::sema_error(source, offset, "main");
+    assert!(matches!(err, SemaError::DuplicateFunctionName(name) if name == "main"));
 }
 
 #[test]
 fn duplicate_parameters_are_rejected() {
     let source = "module test\nfn f(x: i32, x: bool): i32 => 0\nfn main() {}";
     let offset = source.find("x: bool").unwrap();
-    let err = common::compiler_error(source, offset, "x");
-    assert!(matches!(err, CompilerError::DuplicateParameterName(name) if name == "x"));
+    let err = common::sema_error(source, offset, "x");
+    assert!(matches!(err, SemaError::DuplicateParameterName(name) if name == "x"));
 }
 
 #[test]
@@ -143,8 +143,8 @@ fn unknown_types_are_rejected_in_unused_signatures() {
     for signature in ["fn f(x: Mystery) {}", "fn f(): Mystery => 1"] {
         let source = format!("module test\n{signature}\nfn main() {{}}");
         let offset = source.find("Mystery").unwrap();
-        let err = common::compiler_error(&source, offset, "Mystery");
-        assert!(matches!(err, CompilerError::UnknownType(name) if name == "Mystery"));
+        let err = common::sema_error(&source, offset, "Mystery");
+        assert!(matches!(err, SemaError::UnknownType(name) if name == "Mystery"));
     }
 }
 

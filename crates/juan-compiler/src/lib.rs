@@ -1,18 +1,9 @@
-use std::collections::HashMap;
+use juan_bytecode::{CompiledFunction, CompiledModule, Opcode};
+use juan_sema::SemanticModule;
 
-use juan_ast::{FunctionDecl, ParsedModule, TypeRef};
-use juan_bytecode::{CompiledFunction, CompiledModule, FunctionSignature, Opcode, Type};
-use juan_diagnostics::error::SpannedError;
+use crate::func_compiler::FunctionCompiler;
 
-use crate::{
-    error::{CompileResult, CompilerError},
-    func_compiler::FunctionCompiler,
-    func_table::FunctionTable,
-};
-
-pub mod error;
 mod func_compiler;
-mod func_table;
 
 pub struct Compiler;
 
@@ -27,92 +18,37 @@ impl Compiler {
         Self
     }
 
-    fn resolve_type(&self, type_ref: &TypeRef, src: &str) -> CompileResult<Type> {
-        match type_ref.name.text(src) {
-            "i32" => Ok(Type::I32),
-            "bool" => Ok(Type::Bool),
-            unknown => Err(SpannedError {
-                kind: CompilerError::UnknownType(unknown.to_owned()),
-                span: type_ref.name,
-            }),
-        }
-    }
-
-    fn resolve_signature(
-        &self,
-        func: &FunctionDecl,
-        src: &str,
-    ) -> CompileResult<FunctionSignature> {
-        let parameter_types = func
-            .params
-            .iter()
-            .map(|param| self.resolve_type(&param.ty, src))
-            .collect::<Result<Vec<_>, _>>()?;
-
-        let return_type = match &func.return_type {
-            Some(ty) => self.resolve_type(ty, src)?,
-            None => Type::Unit,
-        };
-
-        Ok(FunctionSignature {
-            parameter_types,
-            return_type,
-        })
-    }
-
-    pub fn compile(&self, module: &ParsedModule, src: &str) -> CompileResult<CompiledModule> {
-        let module_name = module.decl.path_span.text(src);
+    pub fn compile(&self, module: SemanticModule<'_>, src: &str) -> CompiledModule {
+        let module_name = module.ast.decl.path_span.text(src);
 
         let mut functions = vec![];
 
-        let mut function_table = FunctionTable::new();
+        for (decl, func) in module.ast.functions.iter().zip(module.functions) {
+            let mut function_compiler = FunctionCompiler::new(&module.ast.tree, &func);
 
-        for func in module.functions.iter() {
-            function_table.add(func.name.text(src).to_string(), func.clone())?;
-        }
+            function_compiler.compile_expr(decl.body);
 
-        for func in module.functions.iter() {
-            let mut params: HashMap<&str, u32> = HashMap::new();
-
-            for param in func.params.iter() {
-                let param_name = param.name.text(src);
-
-                if params.contains_key(param_name) {
-                    return Err(SpannedError {
-                        kind: CompilerError::DuplicateParameterName(param_name.to_owned()),
-                        span: param.name,
-                    });
-                }
-
-                params.insert(param_name, params.len() as u32);
-            }
-
-            let mut function_compiler =
-                FunctionCompiler::new(&module.tree, src, &function_table, params);
-            function_compiler.compile_expr(func.body)?;
-
-            let compiled_body = function_compiler.finish();
-            let mut chunk = compiled_body.chunk;
-            let local_count = compiled_body.local_count;
-
+            let mut chunk = function_compiler.finish();
             chunk.write_opcode(Opcode::Return);
 
-            let signature = self.resolve_signature(func, src)?;
-
-            let name = func.name.text(src).to_string();
-
             functions.push(CompiledFunction {
-                name: name.clone(),
+                name: decl.name.text(src).to_owned(),
                 chunk,
-                signature,
-                local_count,
+                signature: func.signature,
+                local_count: func.locals.len() as u32,
             });
         }
 
-        Ok(CompiledModule {
-            name: String::from(module_name),
+        let lookup = module
+            .lookup
+            .into_iter()
+            .map(|(name, id)| (name, id.0))
+            .collect();
+
+        CompiledModule {
+            name: module_name.to_string(),
             functions,
-            lookup: function_table.into_lookup(),
-        })
+            lookup,
+        }
     }
 }

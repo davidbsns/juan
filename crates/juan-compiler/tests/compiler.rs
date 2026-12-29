@@ -1,8 +1,9 @@
 use juan_ast::ParsedModule;
-use juan_bytecode::{CompiledModule, Opcode, Type};
-use juan_compiler::{Compiler, error::CompilerError};
+use juan_bytecode::{CompiledModule, Opcode};
+use juan_compiler::Compiler;
 use juan_lexer::Lexer;
 use juan_parser::Parser;
+use juan_sema::{analyzer::Analyzer, types::Type};
 
 #[track_caller]
 fn parse(src: &str) -> ParsedModule {
@@ -12,7 +13,9 @@ fn parse(src: &str) -> ParsedModule {
 
 #[track_caller]
 fn compile(src: &str) -> CompiledModule {
-    Compiler::new().compile(&parse(src), src).unwrap()
+    let parsed = parse(src);
+    let module = Analyzer::new(&parsed, src).analyze().unwrap();
+    Compiler::new().compile(module, src)
 }
 
 // Read only the operands expected by each test. Any extra bytes fail finish().
@@ -45,7 +48,9 @@ fn function_ids_follow_declaration_order_and_reset_between_modules() {
     let compiler = Compiler::new();
     for name in ["game.math", "other"] {
         let src = format!("module {name}\nfn z() {{}}\nfn a() {{}}");
-        let module = compiler.compile(&parse(&src), &src).unwrap();
+        let parsed = parse(&src);
+        let analyzed = Analyzer::new(&parsed, &src).analyze().unwrap();
+        let module = compiler.compile(analyzed, &src);
         assert_eq!(module.name, name);
         assert_eq!(module.lookup.len(), 2);
         for (index, name) in ["z", "a"].into_iter().enumerate() {
@@ -224,77 +229,4 @@ fn missing_else_emits_a_unit_fallback() {
     code.word(17);
     code.op(Opcode::PushUnit);
     code.finish();
-}
-
-#[track_caller]
-fn check_error(src: &str, code: &str, target: &str) {
-    let err = Compiler::new().compile(&parse(src), src).unwrap_err();
-    let offset = src.rfind(target).unwrap();
-    assert_eq!(err.span.range(), offset..offset + target.len(), "{src}");
-    let diagnostic = err.into_diagnostic();
-    assert_eq!(diagnostic.code, Some(code), "{src}");
-    assert_eq!(diagnostic.primary_span.text(src), target);
-    assert!(
-        diagnostic
-            .labels
-            .iter()
-            .any(|label| label.span == diagnostic.primary_span)
-    );
-}
-
-#[test]
-fn duplicates_highlight_the_second_declaration() {
-    for (src, code) in [
-        ("module m\nfn f(dup: i32, dup: bool) {}", "E0201"),
-        ("module m\nfn dup() {}\nfn dup() {}", "E0202"),
-        (
-            "module m\nfn f() { let dup: i32 = 1\nlet dup: i32 = 2 }",
-            "E0203",
-        ),
-    ] {
-        check_error(src, code, "dup");
-    }
-}
-
-#[test]
-fn unresolved_names_distinguish_local_reads_from_calls() {
-    check_error("module m\nfn f() => missing", "E0204", "missing");
-    check_error("module m\nfn f() => missing(1)", "E0205", "missing");
-}
-
-#[test]
-fn invalid_call_targets_highlight_only_the_callee() {
-    for target in ["42", "true", "{ 1 }", "f()"] {
-        let src = format!("module m\nfn f() => {target}(2)");
-        check_error(&src, "E0206", target);
-    }
-}
-
-#[test]
-fn arity_error_highlights_the_call_and_reports_both_counts() {
-    let src = "module m\nfn add(a: i32, b: i32): i32 => a+b\nfn f() => add(5)";
-    let err = Compiler::new().compile(&parse(src), src).unwrap_err();
-    assert!(matches!(&err.kind, CompilerError::ArgumentCountMismatch {
-        name, expected: 2, actual: 1
-    } if name == "add"));
-    let diagnostic = err.into_diagnostic();
-    assert_eq!(diagnostic.code, Some("E0207"));
-    assert_eq!(diagnostic.primary_span.start(), src.rfind("add").unwrap());
-    assert_eq!(diagnostic.primary_span.text(src), "add");
-    assert!(
-        diagnostic
-            .labels
-            .iter()
-            .any(|label| label.span == diagnostic.primary_span)
-    );
-}
-
-#[test]
-fn unknown_types_highlight_the_type_in_either_signature_position() {
-    for src in [
-        "module m\nfn f(x: Missing) {}",
-        "module m\nfn f(): Missing => 0",
-    ] {
-        check_error(src, "E0208", "Missing");
-    }
 }

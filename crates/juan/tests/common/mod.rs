@@ -27,17 +27,13 @@ pub fn parser_error(source: &str, offset: usize, text: &str) -> juan_parser::err
 
 #[allow(dead_code)]
 #[track_caller]
-pub fn compiler_error(
-    source: &str,
-    offset: usize,
-    text: &str,
-) -> juan_compiler::error::CompilerError {
+pub fn sema_error(source: &str, offset: usize, text: &str) -> juan_sema::error::SemaError {
     match compile(source) {
-        Err(JuanError::Compiler(error)) => {
+        Err(JuanError::Sema(error)) => {
             assert_eq!(error.span.range(), offset..offset + text.len(), "{source}");
             assert_eq!(error.span.text(source), text, "{source}");
             error.kind
         }
-        other => panic!("expected a compiler error in {source:?}, got {other:?}"),
+        other => panic!("expected a semantic error in {source:?}, got {other:?}"),
     }
 }
