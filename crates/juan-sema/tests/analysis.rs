@@ -1,7 +1,8 @@
 use juan_ast::{Expr, ParsedModule, Stmt};
 use juan_lexer::Lexer;
 use juan_parser::Parser;
-use juan_sema::{Binding, FunctionId, LocalId, SemanticModule, analyzer::Analyzer, types::Type};
+use juan_sema::{Binding, FunctionId, LocalId, SemanticModule, analyzer::Analyzer};
+use juan_types::Type;
 
 #[track_caller]
 fn parse(src: &str) -> ParsedModule {

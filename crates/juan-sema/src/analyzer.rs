@@ -2,12 +2,12 @@ use std::collections::HashMap;
 
 use juan_ast::{FunctionDecl, ParsedModule, TypeRef};
 use juan_diagnostics::error::SpannedError;
+use juan_types::{FunctionSignature, Type};
 
 use crate::{
     FunctionId, SemanticFunction, SemanticModule,
     error::{SemaError, SemaResult},
     func_analyzer::FunctionAnalyzer,
-    types::{FunctionSignature, Type},
 };
 
 pub struct Analyzer<'a> {

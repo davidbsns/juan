@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use juan_bytecode::{Chunk, CompiledModule, Opcode};
-use juan_sema::types::Type;
+use juan_types::Type;
 
 use crate::{call_frame::CallFrame, error::VMError, value::Value};
 

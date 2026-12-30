@@ -3,11 +3,11 @@ use std::collections::HashMap;
 use juan_ast::{Expr, ExprId, FunctionDecl, ParamDecl, Stmt, SyntaxTree};
 use juan_diagnostics::error::SpannedError;
 use juan_span::Span;
+use juan_types::FunctionSignature;
 
 use crate::{
     Binding, FunctionId, LocalId, LocalInfo, SemanticFunction,
     error::{SemaError, SemaResult},
-    types::FunctionSignature,
 };
 
 pub(crate) struct FunctionAnalyzer<'a> {

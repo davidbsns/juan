@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use juan_sema::types::FunctionSignature;
+use juan_types::FunctionSignature;
 use serde::{Deserialize, Serialize};
 
 use crate::{

@@ -1,5 +1,5 @@
 use juan_bytecode::{Chunk, CompiledFunction, CompiledModule, Instruction::*, JumpKind, Opcode};
-use juan_sema::types::{FunctionSignature, Type};
+use juan_types::{FunctionSignature, Type};
 use juan_vm::{VM, error::VMError, value::Value};
 
 fn function(name: &str, local_count: u32, emit: impl FnOnce(&mut Chunk)) -> CompiledFunction {

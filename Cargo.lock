@@ -53,6 +53,7 @@ name = "juan-bytecode"
 version = "0.1.0"
 dependencies = [
  "juan-sema",
+ "juan-types",
  "num_enum",
  "postcard",
  "serde",
@@ -141,6 +142,7 @@ dependencies = [
  "juan-lexer",
  "juan-parser",
  "juan-span",
+ "juan-types",
  "serde",
  "thiserror",
 ]
@@ -150,11 +152,20 @@ name = "juan-span"
 version = "0.1.0"
 
 [[package]]
+name = "juan-types"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "thiserror",
+]
+
+[[package]]
 name = "juan-vm"
 version = "0.1.0"
 dependencies = [
  "juan-bytecode",
  "juan-sema",
+ "juan-types",
  "num_enum",
  "postcard",
  "thiserror",

@@ -2,13 +2,11 @@ use std::collections::HashMap;
 
 use juan_ast::{ExprId, ParsedModule};
 use juan_span::Span;
-
-use crate::types::FunctionSignature;
+use juan_types::FunctionSignature;
 
 pub mod analyzer;
 pub mod error;
 mod func_analyzer;
-pub mod types;
 
 pub struct SemanticModule<'a> {
     pub ast: &'a ParsedModule,
