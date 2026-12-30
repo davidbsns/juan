@@ -24,18 +24,10 @@ fn main() {
 
     let result = run(&input);
 
-    match result {
-        Err(JuanError::Parser(err)) => {
-            let diagnostic = err.into_diagnostic();
-
-            render(&diagnostic, &path.to_string_lossy(), &input);
+    if let Err(err) = result {
+        match err.into_diagnostic() {
+            Ok(diagnostic) => render(&diagnostic, &path.to_string_lossy(), &input),
+            Err(err) => eprintln!("{err}"),
         }
-        Err(JuanError::Sema(err)) => {
-            let diagnostic = err.into_diagnostic();
-
-            render(&diagnostic, &path.to_string_lossy(), &input);
-        }
-        Err(err) => eprintln!("{err}"),
-        Ok(_) => (),
     }
 }

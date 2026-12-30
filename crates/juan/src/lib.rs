@@ -17,7 +17,7 @@ pub fn compile(input: &str) -> Result<CompiledModule, JuanError> {
 
     let compiler = Compiler::new();
 
-    let module = compiler.compile(module, input);
+    let module = compiler.compile(module, input)?;
 
     Ok(module)
 }

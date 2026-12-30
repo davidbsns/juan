@@ -73,7 +73,7 @@ impl IntoDiagnostic for ParserError {
                 .code("E0105")
                 .label(
                     span,
-                    "This literal exceeds the parser's signed 64-bit limit",
+                    "This literal exceeds the largest supported unsigned 128-bit value",
                 )
                 .help("Use a smaller integer literal."),
             Self::InvalidLiteral => diagnostic()

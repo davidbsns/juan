@@ -37,7 +37,7 @@ fn main() -> ExitCode {
         ["bytecode", file] => with_file(file, |input| {
             let parsed = parse(input)?;
             let module = Analyzer::new(&parsed, input).analyze()?;
-            bytecode::print(&Compiler::new().compile(module, input))
+            bytecode::print(&Compiler::new().compile(module, input)?)
         }),
         ["check", file] => with_file(file, |input| {
             let parsed = parse(input)?;

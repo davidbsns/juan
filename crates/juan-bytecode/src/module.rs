@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use juan_types::FunctionSignature;
+use juan_types::{FunctionSignature, TypeKind};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -20,13 +20,14 @@ pub struct CompiledFunction {
 pub struct CompiledModule {
     pub name: String,
     pub functions: Vec<CompiledFunction>,
+    pub types: Vec<TypeKind>,
 
     #[serde(skip)]
     pub lookup: HashMap<String, u32>,
 }
 
 const MAGIC: &[u8; 4] = b"JUAN";
-const FORMAT_VERSION: u16 = 1;
+const FORMAT_VERSION: u16 = 2;
 
 impl CompiledModule {
     pub fn to_bytes(&self) -> Result<Vec<u8>, EncodeError> {
@@ -58,6 +59,13 @@ impl CompiledModule {
         let mut module: Self = postcard::from_bytes(payload)?;
 
         for (id, func) in module.functions.iter().enumerate() {
+            let sig = &func.signature;
+            for ty in sig.parameter_types.iter().chain([&sig.return_type]) {
+                if ty.0 as usize >= module.types.len() {
+                    return Err(DecodeError::InvalidTypeId(ty.0));
+                }
+            }
+
             module.lookup.insert(func.name.clone(), id as u32);
         }
 

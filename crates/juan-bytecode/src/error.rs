@@ -7,6 +7,9 @@ pub type EncodeError = postcard::SerializerError<Infallible, Infallible>;
 
 #[derive(Debug, Error)]
 pub enum DecodeError {
+    #[error("unknown type ID {0} in function signature")]
+    InvalidTypeId(u32),
+
     #[error("invalid bytecode header")]
     InvalidHeader,
 

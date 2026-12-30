@@ -1,5 +1,5 @@
 use juan_bytecode::{Chunk, CompiledFunction, CompiledModule, Instruction::*, JumpKind, Opcode};
-use juan_types::{FunctionSignature, Type};
+use juan_types::{FunctionSignature, IntType, TypeId, TypeKind};
 use juan_vm::{VM, error::VMError, value::Value};
 
 fn function(name: &str, local_count: u32, emit: impl FnOnce(&mut Chunk)) -> CompiledFunction {
@@ -11,7 +11,7 @@ fn function(name: &str, local_count: u32, emit: impl FnOnce(&mut Chunk)) -> Comp
         chunk,
         signature: FunctionSignature {
             parameter_types: vec![],
-            return_type: Type::I32,
+            return_type: TypeId(0),
         },
     }
 }
@@ -32,6 +32,7 @@ fn module(name: &str, functions: Vec<CompiledFunction>) -> CompiledModule {
     CompiledModule {
         name: name.into(),
         functions,
+        types: vec![TypeKind::Int(IntType::I32)],
         lookup,
     }
 }
@@ -111,7 +112,7 @@ fn a_trap_inside_a_call_does_not_poison_the_next_call() {
 #[test]
 fn entry_point_requires_zero_parameters() {
     let mut main = constant(42);
-    main.signature.parameter_types = vec![Type::I32];
+    main.signature.parameter_types = vec![TypeId(0)];
     main.local_count = 1;
     let mut vm = VM::new();
     vm.load(module("test", vec![main])).unwrap();
@@ -141,7 +142,7 @@ fn nested_calls_reject_too_few_or_too_many_arguments() {
             c.emit(LoadLocal { slot: 0 });
             c.emit(Return {});
         });
-        identity.signature.parameter_types = vec![Type::I32];
+        identity.signature.parameter_types = vec![TypeId(0)];
         let mut vm = VM::new();
         vm.load(module("test", vec![main, identity])).unwrap();
         let result = vm.call("test.main".into());
@@ -395,8 +396,8 @@ fn integer_operations_reject_boolean_operands() {
             matches!(
                 result,
                 Err(VMError::InvalidOperandType {
-                    expected: Type::I32,
-                    got: Type::Bool
+                    expected: TypeKind::Int(IntType::I32),
+                    got: TypeKind::Bool
                 })
             ),
             "{op:?}: {result:?}"
@@ -415,8 +416,8 @@ fn boolean_operations_reject_unit() {
             matches!(
                 result,
                 Err(VMError::InvalidOperandType {
-                    expected: Type::Bool,
-                    got: Type::Unit
+                    expected: TypeKind::Bool,
+                    got: TypeKind::Unit
                 })
             ),
             "{op:?}: {result:?}"
@@ -436,8 +437,8 @@ fn equality_rejects_mixed_types() {
             matches!(
                 result,
                 Err(VMError::InvalidOperandType {
-                    expected: Type::Bool,
-                    got: Type::I32
+                    expected: TypeKind::Bool,
+                    got: TypeKind::Int(IntType::I32)
                 })
             ),
             "{op:?}: {result:?}"

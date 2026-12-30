@@ -2,7 +2,7 @@ use std::sync::LazyLock;
 
 use juan_bytecode::{CompiledModule, error::DecodeError};
 use juan_lang::{VM, Value, compile};
-use juan_types::Type;
+use juan_types::{IntType, TypeKind};
 
 const SOURCE: &str = "module example
     fn main(): i32 => choose(3, false)
@@ -39,20 +39,20 @@ fn decoded_functions_keep_their_order_names_slots_and_instructions() {
 fn decoded_signatures_preserve_parameter_order_and_return_types() {
     let module = CompiledModule::from_bytes(&EXAMPLE).unwrap();
     let signature = &module.functions[module.lookup["choose"] as usize].signature;
-    assert!(matches!(
-        signature.parameter_types.as_slice(),
-        [Type::I32, Type::Bool]
-    ));
-    assert!(matches!(signature.return_type, Type::I32));
+    let kind = |id: &juan_types::TypeId| module.types[id.0 as usize];
+    assert!(
+        signature
+            .parameter_types
+            .iter()
+            .map(kind)
+            .eq([TypeKind::Int(IntType::I32), TypeKind::Bool])
+    );
+    assert_eq!(kind(&signature.return_type), TypeKind::Int(IntType::I32));
     let flag = &module.functions[module.lookup["flag"] as usize].signature;
     assert!(flag.parameter_types.is_empty());
-    assert!(matches!(flag.return_type, Type::Bool));
-    assert!(matches!(
-        module.functions[module.lookup["empty"] as usize]
-            .signature
-            .return_type,
-        Type::Unit
-    ));
+    assert_eq!(kind(&flag.return_type), TypeKind::Bool);
+    let empty = &module.functions[module.lookup["empty"] as usize].signature;
+    assert_eq!(kind(&empty.return_type), TypeKind::Unit);
 }
 
 #[test]

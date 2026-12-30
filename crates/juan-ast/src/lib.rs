@@ -24,7 +24,7 @@ pub enum UnaryOp {
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Clone, Copy)]
 pub enum Literal {
-    Int(i64),
+    Int(u128),
     Bool(bool),
 }
 

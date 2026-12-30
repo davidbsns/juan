@@ -1,6 +1,7 @@
 mod common;
 
 use common::run;
+use juan_compiler::error::CompilerError;
 use juan_lang::{Value, error::JuanError};
 use juan_vm::error::VMError;
 
@@ -110,4 +111,33 @@ fn zero_remainder_divisor_has_its_own_error() {
         eval("0 % 0"),
         Err(JuanError::VM(VMError::RemainderByZero))
     ));
+}
+
+#[test]
+fn signed_minimum_literal_is_emitted_without_overflowing_negation() {
+    check("-2147483648", i32::MIN);
+    assert!(matches!(
+        eval("--2147483648"),
+        Err(JuanError::VM(VMError::UnaryIntegerOverflow { .. }))
+    ));
+}
+
+#[test]
+fn wider_integers_cannot_silently_truncate_in_bytecode() {
+    for src in [
+        "module test\nfn main(): i64 => 4294967296",
+        "module test\nfn main() { f(4294967296) }\nfn f(n: i64) {}",
+        "module test\nfn main() { let n: u64 = 4294967296 }",
+    ] {
+        let Err(JuanError::Compiler(err)) = juan_lang::compile(src) else {
+            panic!("expected a compiler error for {src}");
+        };
+        assert!(matches!(err.kind, CompilerError::UnsupportedType(_)));
+        let diagnostic = err.into_diagnostic();
+        assert_eq!(diagnostic.code, Some("E0301"));
+        assert_eq!(
+            diagnostic.primary_span.text(src),
+            if src.contains("u64") { "u64" } else { "i64" }
+        );
+    }
 }

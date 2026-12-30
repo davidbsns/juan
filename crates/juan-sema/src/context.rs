@@ -1,0 +1,25 @@
+use std::collections::HashMap;
+
+use juan_ast::SyntaxTree;
+use juan_types::{FunctionSignature, PrimitiveTypes, TypeId, TypeTable};
+
+use crate::{FunctionId, type_resolver::TypeResolver};
+
+pub(crate) struct AnalysisContext<'a> {
+    pub ast: &'a SyntaxTree,
+    pub src: &'a str,
+
+    pub types: &'a TypeTable,
+    pub primitives: &'a PrimitiveTypes,
+    pub resolver: &'a TypeResolver,
+
+    pub functions: &'a HashMap<&'a str, FunctionId>,
+    pub signatures: &'a [FunctionSignature],
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum ExprContext {
+    Value,
+    Expected(TypeId),
+    Discard,
+}

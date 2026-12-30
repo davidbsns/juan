@@ -4,7 +4,7 @@ use juan_compiler::Compiler;
 use juan_lexer::Lexer;
 use juan_parser::Parser;
 use juan_sema::analyzer::Analyzer;
-use juan_types::Type;
+use juan_types::{IntType, TypeKind};
 
 #[track_caller]
 fn parse(src: &str) -> ParsedModule {
@@ -16,7 +16,7 @@ fn parse(src: &str) -> ParsedModule {
 fn compile(src: &str) -> CompiledModule {
     let parsed = parse(src);
     let module = Analyzer::new(&parsed, src).analyze().unwrap();
-    Compiler::new().compile(module, src)
+    Compiler::new().compile(module, src).unwrap()
 }
 
 // Read only the operands expected by each test. Any extra bytes fail finish().
@@ -51,7 +51,7 @@ fn function_ids_follow_declaration_order_and_reset_between_modules() {
         let src = format!("module {name}\nfn z() {{}}\nfn a() {{}}");
         let parsed = parse(&src);
         let analyzed = Analyzer::new(&parsed, &src).analyze().unwrap();
-        let module = compiler.compile(analyzed, &src);
+        let module = compiler.compile(analyzed, &src).unwrap();
         assert_eq!(module.name, name);
         assert_eq!(module.lookup.len(), 2);
         for (index, name) in ["z", "a"].into_iter().enumerate() {
@@ -65,15 +65,19 @@ fn function_ids_follow_declaration_order_and_reset_between_modules() {
 fn signatures_resolve_parameter_order_and_implicit_unit() {
     let module = compile("module m\nfn f(a: bool, b: i32): i32 => b\nfn g() {}");
     let f = &module.functions[0];
-    assert!(matches!(
-        f.signature.parameter_types.as_slice(),
-        [Type::Bool, Type::I32]
-    ));
-    assert!(matches!(f.signature.return_type, Type::I32));
+    let kind = |id: &juan_types::TypeId| module.types[id.0 as usize];
+    assert!(
+        f.signature
+            .parameter_types
+            .iter()
+            .map(kind)
+            .eq([TypeKind::Bool, TypeKind::Int(IntType::I32)])
+    );
+    assert_eq!(kind(&f.signature.return_type), TypeKind::Int(IntType::I32));
     assert_eq!(f.local_count, 2);
     let g = &module.functions[1];
     assert!(g.signature.parameter_types.is_empty());
-    assert!(matches!(g.signature.return_type, Type::Unit));
+    assert_eq!(kind(&g.signature.return_type), TypeKind::Unit);
     assert_eq!(g.local_count, 0);
 }
 

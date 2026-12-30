@@ -1,4 +1,4 @@
-use juan_ast::{Expr, ExprId, Literal, Stmt, SyntaxTree};
+use juan_ast::{Expr, ExprId, Literal, Stmt, SyntaxTree, UnaryOp};
 use juan_bytecode::{Chunk, Instruction, JumpKind};
 use juan_sema::{Binding, SemanticFunction};
 
@@ -25,7 +25,9 @@ impl<'a> FunctionCompiler<'a> {
         match &node.expr {
             Expr::Literal(literal) => match literal {
                 Literal::Int(i) => {
-                    self.chunk.emit(Instruction::PushInt { value: *i as i32 });
+                    self.chunk.emit(Instruction::PushInt {
+                        value: i32::try_from(*i).expect("integer literal checked by sema"),
+                    });
                 }
 
                 Literal::Bool(b) => {
@@ -40,8 +42,14 @@ impl<'a> FunctionCompiler<'a> {
             }
 
             Expr::UnaryOp { op, operand } => {
-                self.compile_expr(*operand);
-                self.chunk.emit(unary_instruction(*op));
+                if *op == UnaryOp::Neg
+                    && self.ast[*operand].expr == Expr::Literal(Literal::Int(1 << 31))
+                {
+                    self.chunk.emit(Instruction::PushInt { value: i32::MIN });
+                } else {
+                    self.compile_expr(*operand);
+                    self.chunk.emit(unary_instruction(*op));
+                }
             }
 
             Expr::Block { statements, tail } => {

@@ -71,7 +71,7 @@ fn literals_preserve_their_value_and_spelling() {
         ("false", Literal::Bool(false)),
         ("0", Literal::Int(0)),
         ("007", Literal::Int(7)),
-        ("9223372036854775807", Literal::Int(i64::MAX)),
+        ("9223372036854775807", Literal::Int(i64::MAX as u128)),
     ] {
         let src = format!("module m\nfn f() => {text}");
         let (tree, root) = body(&src);
@@ -381,7 +381,7 @@ fn missing_expression_reports_eof_or_unexpected_separator() {
 
 #[test]
 fn oversized_integer_points_at_the_entire_literal() {
-    let digits = "9223372036854775808";
+    let digits = "340282366920938463463374607431768211456";
     let src = format!("module m\nfn f() => {digits} + 1");
     let err = error_at(&src, src.find(digits).unwrap(), digits);
     assert!(matches!(err.kind, ParserError::IntegerLiteralOverflow));

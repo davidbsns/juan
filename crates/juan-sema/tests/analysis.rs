@@ -2,7 +2,7 @@ use juan_ast::{Expr, ParsedModule, Stmt};
 use juan_lexer::Lexer;
 use juan_parser::Parser;
 use juan_sema::{Binding, FunctionId, LocalId, SemanticModule, analyzer::Analyzer};
-use juan_types::Type;
+use juan_types::{IntType, TypeKind};
 
 #[track_caller]
 fn parse(src: &str) -> ParsedModule {
@@ -28,17 +28,27 @@ fn signatures_and_ids_follow_declaration_order() {
     let ast = parse(src);
     let module = Analyzer::new(&ast, src).analyze().unwrap();
     let expected = [
-        ("z", &[Type::Bool, Type::I32][..], Type::I32),
-        ("a", &[], Type::Unit),
-        ("ready", &[], Type::Bool),
+        (
+            "z",
+            &[TypeKind::Bool, TypeKind::Int(IntType::I32)][..],
+            TypeKind::Int(IntType::I32),
+        ),
+        ("a", &[], TypeKind::Unit),
+        ("ready", &[], TypeKind::Bool),
     ];
     assert_eq!(module.lookup.len(), expected.len());
     assert_eq!(module.functions.len(), expected.len());
     for (i, (name, params, result)) in expected.into_iter().enumerate() {
         assert_eq!(module.lookup[name], FunctionId(i as u32));
         let signature = &module.functions[i].signature;
-        assert_eq!(signature.parameter_types, params);
-        assert_eq!(signature.return_type, result);
+        assert!(
+            signature
+                .parameter_types
+                .iter()
+                .map(|id| module.types.get(*id))
+                .eq(params)
+        );
+        assert_eq!(*module.types.get(signature.return_type), result);
     }
 }
 

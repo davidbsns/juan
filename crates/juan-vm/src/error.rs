@@ -1,7 +1,7 @@
 use std::array::TryFromSliceError;
 
 use juan_bytecode::Opcode;
-use juan_types::Type;
+use juan_types::TypeKind;
 use num_enum::TryFromPrimitiveError;
 use thiserror::Error;
 
@@ -25,8 +25,8 @@ pub enum VMError {
     #[error("invalid function ID: {0}")]
     InvalidFunctionId(u32),
 
-    #[error("invalid operand type: {got:?}, expected: {expected:?}")]
-    InvalidOperandType { expected: Type, got: Type },
+    #[error("invalid operand type: {got}, expected: {expected}")]
+    InvalidOperandType { expected: TypeKind, got: TypeKind },
 
     #[error("stack underflow")]
     StackUnderflow,

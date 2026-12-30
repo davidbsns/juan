@@ -1,14 +1,17 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
-pub enum Type {
-    I32,
-    Bool,
-    Unit,
-}
+mod kind;
+mod macros;
+mod numeric;
+mod primitives;
+mod signature;
+mod table;
 
-#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
-pub struct FunctionSignature {
-    pub parameter_types: Vec<Type>,
-    pub return_type: Type,
-}
+pub use kind::TypeKind;
+pub use numeric::{IntType, Sign, Signedness};
+pub use primitives::{FloatType, IntWidth, PrimitiveTypes};
+pub use signature::FunctionSignature;
+pub use table::TypeTable;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct TypeId(pub u32);

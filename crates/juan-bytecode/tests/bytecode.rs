@@ -4,7 +4,7 @@ use juan_bytecode::{
     JumpKind, Opcode,
     error::{DecodeError, InstructionError},
 };
-use juan_types::{FunctionSignature, Type};
+use juan_types::{FunctionSignature, TypeId, TypeKind};
 
 // Version 1 wire order. Keep independent of the generated opcode discriminants.
 const INSTRUCTIONS: [Instruction; 24] = [
@@ -242,7 +242,7 @@ fn module(names: &[&str]) -> CompiledModule {
                 name: (*name).into(),
                 signature: FunctionSignature {
                     parameter_types: vec![],
-                    return_type: Type::Unit,
+                    return_type: TypeId(0),
                 },
                 local_count: 0,
                 chunk,
@@ -252,14 +252,15 @@ fn module(names: &[&str]) -> CompiledModule {
     CompiledModule {
         name: "m".into(),
         functions,
+        types: vec![TypeKind::Unit],
         lookup: Default::default(),
     }
 }
 
 #[test]
-fn version_one_header_precedes_the_postcard_payload() {
+fn version_two_header_precedes_the_postcard_payload() {
     let bytes = module(&[]).to_bytes().unwrap();
-    assert_eq!(&bytes[..6], b"JUAN\x01\x00");
+    assert_eq!(&bytes[..6], b"JUAN\x02\x00");
     let payload: CompiledModule = postcard::from_bytes(&bytes[6..]).unwrap();
     assert_eq!(payload.name, "m");
     assert!(payload.functions.is_empty());
@@ -300,6 +301,7 @@ fn serialization_preserves_patched_targets_and_multibyte_local_counts() {
 fn wrong_version_is_rejected_before_reading_the_payload() {
     for (bytes, expected) in [
         (b"JUAN\x00\x00", 0),
+        (b"JUAN\x01\x00", 1),
         (b"JUAN\x00\x01", 256),
         (b"JUAN\xff\xff", u16::MAX),
     ] {
@@ -311,9 +313,9 @@ fn wrong_version_is_rejected_before_reading_the_payload() {
 #[test]
 fn malformed_payloads_are_distinct_from_header_errors() {
     for bytes in [
-        &b"JUAN\x01\x00\x01\xff\x00"[..], // Invalid UTF-8 in the module name.
-        &b"JUAN\x01\x00\x80"[..],         // Incomplete length varint.
-        &b"JUAN\x01\x00\x00\x01"[..],     // One declared function, none encoded.
+        &b"JUAN\x02\x00\x01\xff\x00"[..], // Invalid UTF-8 in the module name.
+        &b"JUAN\x02\x00\x80"[..],         // Incomplete length varint.
+        &b"JUAN\x02\x00\x00\x01"[..],     // One declared function, none encoded.
     ] {
         assert!(
             matches!(
@@ -323,4 +325,14 @@ fn malformed_payloads_are_distinct_from_header_errors() {
             "{bytes:?}"
         );
     }
+}
+
+#[test]
+fn decoded_signatures_reject_unknown_type_ids() {
+    let mut m = module(&["f"]);
+    m.functions[0].signature.return_type = TypeId(1);
+    assert!(matches!(
+        CompiledModule::from_bytes(&m.to_bytes().unwrap()),
+        Err(DecodeError::InvalidTypeId(1))
+    ));
 }

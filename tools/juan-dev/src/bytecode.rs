@@ -5,11 +5,17 @@ pub fn print(module: &CompiledModule) -> Result<(), DevError> {
     println!("Module {}", module.name);
     for (id, f) in module.functions.iter().enumerate() {
         let bytes = f.chunk.bytes();
+        let params = f
+            .signature
+            .parameter_types
+            .iter()
+            .map(|ty| module.types[ty.0 as usize].to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
         println!(
-            "\n#{id} {} {:?} -> {:?}  ({} locals, {} bytes)",
+            "\n#{id} {} [{params}] -> {}  ({} locals, {} bytes)",
             f.name,
-            f.signature.parameter_types,
-            f.signature.return_type,
+            module.types[f.signature.return_type.0 as usize],
             f.local_count,
             bytes.len()
         );

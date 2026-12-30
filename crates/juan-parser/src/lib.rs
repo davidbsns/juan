@@ -582,9 +582,10 @@ impl<'a> Parser<'a> {
         let lit = match self.current_token.kind {
             TokenKind::Int => {
                 let s = self.current_str()?;
-                let value: i64 = s
+                let value: u128 = s
                     .parse()
                     .map_err(|_| self.error(ParserError::IntegerLiteralOverflow))?;
+
                 Literal::Int(value)
             }
             TokenKind::True => Literal::Bool(true),

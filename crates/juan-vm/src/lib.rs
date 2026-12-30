@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use juan_bytecode::{Chunk, CompiledModule, Opcode};
-use juan_types::Type;
+use juan_types::{IntType, TypeKind};
 
 use crate::{call_frame::CallFrame, error::VMError, value::Value};
 
@@ -264,16 +264,18 @@ impl VM {
                         Value::Bool(b) => self.pop_bool(&mut stack)? == b,
                         Value::Unit => {
                             return Err(VMError::InvalidOperandType {
-                                got: Type::Unit,
-                                expected: Type::I32,
+                                got: TypeKind::Unit,
+                                expected: TypeKind::Int(IntType::I32),
                             });
                         }
                     };
+
                     let result = match op {
                         Opcode::Eq => equal,
                         Opcode::Ne => !equal,
                         _ => unreachable!(),
                     };
+
                     stack.push(Value::Bool(result));
                 }
 
@@ -349,7 +351,7 @@ impl VM {
             Value::I32(i) => Ok(i),
             invalid => Err(VMError::InvalidOperandType {
                 got: invalid.kind(),
-                expected: Type::I32,
+                expected: TypeKind::Int(IntType::I32),
             }),
         }
     }
@@ -359,7 +361,7 @@ impl VM {
             Value::Bool(b) => Ok(b),
             invalid => Err(VMError::InvalidOperandType {
                 got: invalid.kind(),
-                expected: Type::Bool,
+                expected: TypeKind::Bool,
             }),
         }
     }

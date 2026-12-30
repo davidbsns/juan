@@ -1,4 +1,4 @@
-use juan_types::Type;
+use juan_types::{IntType, TypeKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Value {
@@ -8,11 +8,11 @@ pub enum Value {
 }
 
 impl Value {
-    pub fn kind(&self) -> Type {
+    pub fn kind(&self) -> TypeKind {
         match self {
-            Value::I32(_) => Type::I32,
-            Value::Bool(_) => Type::Bool,
-            Value::Unit => Type::Unit,
+            Value::I32(_) => TypeKind::Int(IntType::I32),
+            Value::Bool(_) => TypeKind::Bool,
+            Value::Unit => TypeKind::Unit,
         }
     }
 }

@@ -148,7 +148,7 @@ Earlier bare expressions are evaluated and discarded. Discarding a `Result` with
 
 A block with no final expression evaluates to `Unit`. A function with no return type must produce `Unit`. To explicitly discard a non-`Unit` result in the final position, use `let _ = expression`.
 
-Newlines inside `()`, `[]`, record types and record values do not finish an expression. Inside a block, a newline separates completed items. A newline also continues after an incomplete token such as an operator, comma, `=`, or `=>`. A line beginning with `|>` continues the previous pipeline, and a line beginning with `.` continues a postfix member or method chain.
+Newlines inside `()`, `[]`, record declarations and record values do not finish an expression. Inside a block, a newline separates completed items. A newline also continues after an incomplete token such as an operator, comma, `=`, or `=>`. A line beginning with `|>` continues the previous pipeline, and a line beginning with `.` continues a postfix member or method chain. Within an enum declaration, a line beginning with `|` introduces the next variant (Section 7.6).
 
 ```juan
 let total = base +
@@ -391,7 +391,7 @@ The static function type controls the call. Calling a value typed `fn(mut Player
 Union constructors are ordinary noncapturing function values:
 
 ```juan
-type LoadError = Io(IoError) | Parse(ParseError)
+enum LoadError = Io(IoError) | Parse(ParseError)
 
 let convert: fn(IoError): LoadError = LoadError.Io
 ```
@@ -557,7 +557,7 @@ Juan is statically typed and has no undefined or null value.
 
 ### 7.1 Nominal Wrappers & Aliases
 
-A nominal type may wrap an existing type:
+Use `type` to declare a nominal wrapper around an existing type.
 
 ```juan
 type Health = i32
@@ -576,10 +576,10 @@ alias EntityIndex = i32
 
 ### 7.2 Records
 
-Record types use braces:
+Use `record` to declare a type with named fields. Enclose the fields in braces and separate them with commas.
 
 ```juan
-type Foo = {
+record Foo {
     bar: str
 }
 
@@ -620,7 +620,7 @@ A public record may contain private or package-visible fields. If any required f
 ```juan
 module game.player
 
-pub type Player = {
+pub record Player {
     pub name: str,
     health: f32
 }
@@ -649,7 +649,7 @@ In the minimal implemented version of Juan, record cloning must be implemented m
 Declare an ordinary `clone` free function in the record's home module. UFCS makes `player.clone()` call that function; `clone` is not a special method or a separate record library. Export the function with `pub` when callers in other modules need it.
 
 ```juan
-type Player = {
+record Player {
     x: f32,
     health: i32
 }
@@ -718,7 +718,7 @@ Operators are free functions.
 ```juan
 module vec2
 
-pub type Vec2 = {
+pub record Vec2 {
     pub x: f32,
     pub y: f32
 }
@@ -759,16 +759,27 @@ Comparison operators do not chain. Assignment is a statement and is not part of 
 
 Indexing may be overloadable for nominal containers, but it must produce an ephemeral place governed by the scoped-access rules in Section 8. It never returns a storable reference.
 
-### 7.6 Tagged Unions
+### 7.6 Enums (Tagged Unions)
 
-Tagged unions define variants with or without fields:
+Use `enum` to declare a tagged union. Write the first variant after `=` and separate subsequent variants with `|`. A variant can stand alone, carry a positional payload in parentheses, or contain named fields in braces.
 
 ```juan
-type DamageType = Normal | Poison | Fire
-type State = Flying | Fading { remaining: f32 }
+enum Marker = Active
+enum DamageType = Normal | Poison | Fire
+enum State = Flying | Fading { remaining: f32 }
 ```
 
-Variants are qualified when constructing them outside a context that already knows the union type:
+A single-variant enum needs no separator. For a multiline declaration, the first variant may start on the line after `=`. Each subsequent variant may begin on its own line with `|`.
+
+```juan
+enum Event =
+    KeyPressed { key: KeyCode }
+  | MouseMoved { x: f32, y: f32 }
+  | Connected(Player)
+  | Disconnected
+```
+
+Qualify a variant with its enum name when the surrounding context does not establish the enum type.
 
 ```juan
 let state = State.Fading { remaining = 2.0 }
@@ -781,7 +792,8 @@ Variants may be unqualified inside a `match` over their union type.
 Types and functions may be generic.
 
 ```juan
-pub type Result<T, E> = Ok(T) | Err(E)
+pub enum Result<T, E> = Ok(T) | Err(E)
+
 pub fn identity<T>(take item: T): T => item
 ```
 
@@ -816,7 +828,7 @@ Juan has no associated types; use an explicit type parameter:
 fn next<I, T>(mut iterator: I): Option<T>
 ```
 
-Type parameters may have defaults. Defaulted parameters must follow required parameters, and callers may omit only a trailing run of them. Constant parameters declare their type: `type Batch<T, const N: usize> = { items: Array<T, N> }`.
+Type parameters may have defaults. Defaulted parameters must follow required parameters, and callers may omit only a trailing run of them. Constant parameters declare their type: `record Batch<T, const N: usize> { items: Array<T, N> }`.
 
 Structural property requirements use `T: Copyable`, `T: TriviallyDestructible`, `T: Movable` or `T: Shareable` in the `where` list. These are compiler predicates, not user-defined traits. A generic body may assume only its declared properties and operations.
 
@@ -922,7 +934,7 @@ That place may be read, updated or passed to one immediate call, but it cannot b
 The standard canonical form uses its default strategy and is written as `Map<K, V>`. A custom form keeps the strategy explicit:
 
 ```juan
-type CaseInsensitive = {}
+record CaseInsensitive {}
 
 @pure
 @no_heap_alloc
@@ -1144,13 +1156,13 @@ Function-constraint attributes may decorate function declarations. `@pure`, `@no
 
 ```juan
 @layout(c, align = 16)
-type Vertex = {
+record Vertex {
     position: Array<f32, 3>,
     weight: f32
 }
 
 @layout(c, packed)
-type Header = {
+record Header {
     kind: u8,
     length: u32
 }
@@ -1179,7 +1191,7 @@ A declaration macro uses `fn` with the built-in `@syntax(declaration)` attribute
 ```juan
 @syntax(declaration)
 pub fn event($name: identifier, $fields: field*) => {
-    type $name = {
+    record $name {
         $fields
     }
 }
@@ -1217,7 +1229,7 @@ import { serialize, replicate } from awesome_net.syntax
 
 @serialize
 @replicate(rate = 20)
-type PlayerSnapshot = {
+record PlayerSnapshot {
     position: Vec3,
     health: u16
 }
@@ -1229,7 +1241,7 @@ type PlayerSnapshot = {
 import { equality, serialization } from std.derive
 
 @derive(equality, serialization)
-type Player = {
+record Player {
     name: str,
     health: Health
 }
@@ -1322,11 +1334,11 @@ A strong cycle through `Rc` or `Arc` is never freed and its destructors never ru
 Recursion through unique ownership alone is legal:
 
 ```juan
-type Node = {
+record Node {
     children: Buffer<Node>
 }
 
-type Shared = {
+record Shared {
     children: Buffer<Rc<Shared>> // Error: possible strong cycle
 }
 ```
@@ -1810,7 +1822,7 @@ A decimal point belongs to a numeric literal only when immediately followed by a
 
 Strings use double quotes and support escapes such as `\n`, `\r`, `\t`, `\\`, `\"` and `\u{1F600}`. A single-quoted literal contains exactly one Unicode scalar and has type `char`. A `b'X'` literal contains one ASCII byte and has type `u8`; a `b"..."` literal contains only bytes and escapes in the range `0..=255` and has type `Array<u8, N>`.
 
-Commas separate arguments, record fields and values, generic arguments and array elements. Multiline argument, record and array lists may have a trailing comma. Match arms and block items do not use commas.
+Commas separate arguments, record fields and values, generic arguments and array elements. Multiline argument lists, records and arrays may have a trailing comma. Enum variants use `|` as a separator. Match arms and block items do not use commas.
 
 Keywords such as `as`, `from`, `where`, `par`, `parallel`, `task`, `spawn`, `await` and `move` are contextual where their grammar position is unambiguous. Built-in attribute and macro syntax names are not ordinary hard keywords.
 
@@ -1953,13 +1965,13 @@ Type invariants express relationships that must survive mutations across functio
 
 ```juan
 @invariant(value.current >= 0 && value.current <= 100)
-type Health = {
+record Health {
     current: i32
 }
 
 @invariant(value.positions.count == value.velocities.count)
 @invariant(value.positions.count == value.lifetimes.count)
-type Particles = {
+record Particles {
     positions: Buffer<Vec3>,
     velocities: Buffer<Vec3>,
     lifetimes: Buffer<f32>
