@@ -4,7 +4,7 @@ use juan_bytecode::{
     JumpKind, Opcode,
     error::{DecodeError, InstructionError},
 };
-use juan_sema::types::{FunctionSignature, Type};
+use juan_types::{FunctionSignature, Type};
 
 // Version 1 wire order. Keep independent of the generated opcode discriminants.
 const INSTRUCTIONS: [Instruction; 24] = [

@@ -2,7 +2,7 @@ use std::sync::LazyLock;
 
 use juan_bytecode::{CompiledModule, error::DecodeError};
 use juan_lang::{VM, Value, compile};
-use juan_sema::types::Type;
+use juan_types::Type;
 
 const SOURCE: &str = "module example
     fn main(): i32 => choose(3, false)

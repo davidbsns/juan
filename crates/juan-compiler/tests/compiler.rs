@@ -3,7 +3,8 @@ use juan_bytecode::{CompiledModule, Opcode};
 use juan_compiler::Compiler;
 use juan_lexer::Lexer;
 use juan_parser::Parser;
-use juan_sema::{analyzer::Analyzer, types::Type};
+use juan_sema::analyzer::Analyzer;
+use juan_types::Type;
 
 #[track_caller]
 fn parse(src: &str) -> ParsedModule {

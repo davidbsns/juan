@@ -71,6 +71,7 @@ dependencies = [
  "juan-parser",
  "juan-sema",
  "juan-span",
+ "juan-types",
  "thiserror",
 ]
 
@@ -108,6 +109,7 @@ dependencies = [
  "juan-lexer",
  "juan-parser",
  "juan-sema",
+ "juan-types",
  "juan-vm",
  "thiserror",
 ]
@@ -143,7 +145,6 @@ dependencies = [
  "juan-parser",
  "juan-span",
  "juan-types",
- "serde",
  "thiserror",
 ]
 

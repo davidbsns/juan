@@ -13,7 +13,6 @@ juan-ast.workspace = true
 juan-span.workspace = true
 juan-diagnostics.workspace = true
 juan-types.workspace = true
-serde.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
