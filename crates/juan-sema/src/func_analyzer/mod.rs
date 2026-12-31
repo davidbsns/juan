@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use index_vec::IndexVec;
-use juan_ast::{Expr, ExprId, FunctionDecl, Literal, Op, ParamDecl, Stmt, UnaryOp};
+use juan_ast::{BinaryOp, Expr, ExprId, FunctionDecl, Literal, ParamDecl, Stmt, UnaryOp};
 use juan_diagnostics::error::SpannedError;
 use juan_span::Span;
 use juan_types::{FunctionSignature, Sign, TypeId, TypeKind};
@@ -79,9 +79,11 @@ impl<'a> FunctionAnalyzer<'a> {
 
             Expr::BinaryOp { left, right, op } => {
                 let expected = match op {
-                    Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Rem => {
-                        self.expected_integer(context)
-                    }
+                    BinaryOp::Add
+                    | BinaryOp::Sub
+                    | BinaryOp::Mul
+                    | BinaryOp::Div
+                    | BinaryOp::Rem => self.expected_integer(context),
                     _ => None,
                 };
 
@@ -309,7 +311,7 @@ impl<'a> FunctionAnalyzer<'a> {
             } => return self.integer_hint(*operand),
 
             Expr::BinaryOp {
-                op: Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Rem,
+                op: BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem,
                 left,
                 right,
             } => {

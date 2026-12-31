@@ -1,4 +1,4 @@
-use juan_ast::{Op, UnaryOp};
+use juan_ast::{BinaryOp, UnaryOp};
 use juan_diagnostics::error::SpannedError;
 use juan_span::Span;
 use juan_types::{TypeId, TypeKind};
@@ -8,15 +8,26 @@ use crate::error::{SemaError, SemaResult};
 use super::FunctionAnalyzer;
 
 impl<'a> FunctionAnalyzer<'a> {
-    pub(super) fn check_binary_op(&self, op: Op, ty: TypeId, span: Span) -> SemaResult<TypeId> {
+    pub(super) fn check_binary_op(
+        &self,
+        op: BinaryOp,
+        ty: TypeId,
+        span: Span,
+    ) -> SemaResult<TypeId> {
         let kind = self.ctx.types.get(ty);
 
         match op {
-            Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Rem if kind.is_integer() => Ok(ty),
+            BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem
+                if kind.is_integer() =>
+            {
+                Ok(ty)
+            }
 
-            Op::Gt | Op::Ge | Op::Lt | Op::Le if kind.is_integer() => Ok(self.ctx.primitives.bool),
+            BinaryOp::Gt | BinaryOp::Ge | BinaryOp::Lt | BinaryOp::Le if kind.is_integer() => {
+                Ok(self.ctx.primitives.bool)
+            }
 
-            Op::Eq | Op::Ne if kind.is_integer() || matches!(kind, TypeKind::Bool) => {
+            BinaryOp::Eq | BinaryOp::Ne if kind.is_integer() || matches!(kind, TypeKind::Bool) => {
                 Ok(self.ctx.primitives.bool)
             }
 

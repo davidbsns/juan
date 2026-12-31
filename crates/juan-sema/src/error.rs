@@ -1,4 +1,4 @@
-use juan_ast::{Op, UnaryOp};
+use juan_ast::{BinaryOp, UnaryOp};
 use juan_diagnostics::{
     error::SpannedError,
     render::{Diagnostic, IntoDiagnostic},
@@ -40,7 +40,7 @@ pub enum SemaError {
     DuplicateParameterName(String),
 
     #[error("operator `{}` does not support operands of type `{ty}`", binary_symbol(*.op))]
-    InvalidBinaryOperator { op: Op, ty: TypeKind },
+    InvalidBinaryOperator { op: BinaryOp, ty: TypeKind },
 
     #[error("expected `{expected}`, found `{found}`")]
     TypeMismatch { expected: TypeKind, found: TypeKind },
@@ -62,19 +62,19 @@ fn unary_symbol(op: UnaryOp) -> &'static str {
     }
 }
 
-fn binary_symbol(op: Op) -> &'static str {
+fn binary_symbol(op: BinaryOp) -> &'static str {
     match op {
-        Op::Add => "+",
-        Op::Sub => "-",
-        Op::Mul => "*",
-        Op::Div => "/",
-        Op::Rem => "%",
-        Op::Eq => "==",
-        Op::Ne => "!=",
-        Op::Ge => ">=",
-        Op::Gt => ">",
-        Op::Le => "<=",
-        Op::Lt => "<",
+        BinaryOp::Add => "+",
+        BinaryOp::Sub => "-",
+        BinaryOp::Mul => "*",
+        BinaryOp::Div => "/",
+        BinaryOp::Rem => "%",
+        BinaryOp::Eq => "==",
+        BinaryOp::Ne => "!=",
+        BinaryOp::Ge => ">=",
+        BinaryOp::Gt => ">",
+        BinaryOp::Le => "<=",
+        BinaryOp::Lt => "<",
     }
 }
 
@@ -127,7 +127,9 @@ impl IntoDiagnostic for SemaError {
 
             Self::InvalidBinaryOperator { op, .. } => {
                 let requirement = match op {
-                    Op::Eq | Op::Ne => "expected two integers or two booleans of the same type",
+                    BinaryOp::Eq | BinaryOp::Ne => {
+                        "expected two integers or two booleans of the same type"
+                    }
                     _ => "expected two integers of the same type",
                 };
                 Diagnostic::error(span, msg)

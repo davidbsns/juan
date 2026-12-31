@@ -1,6 +1,6 @@
 use juan_ast::{
-    Expr, ExprId, ExprNode, FunctionDecl, Literal, ModuleDecl, Op, ParamDecl, ParsedModule, Stmt,
-    SyntaxTree, TypeRef, UnaryOp,
+    BinaryOp, Expr, ExprId, ExprNode, FunctionDecl, Literal, ModuleDecl, ParamDecl, ParsedModule,
+    Stmt, SyntaxTree, TypeRef, UnaryOp,
 };
 use juan_diagnostics::error::SpannedError;
 use juan_lexer::{
@@ -143,7 +143,7 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn allocate(&mut self, left: ExprId, right: ExprId, op: Op) -> ExprId {
+    fn allocate(&mut self, left: ExprId, right: ExprId, op: BinaryOp) -> ExprId {
         let start = self.tree[left].span.start();
         let end = self.tree[right].span.end();
 
@@ -315,14 +315,14 @@ impl<'a> Parser<'a> {
         result
     }
 
-    fn comparison_op(&self) -> Option<Op> {
+    fn comparison_op(&self) -> Option<BinaryOp> {
         Some(match self.current_token.kind {
-            TokenKind::EqEq => Op::Eq,
-            TokenKind::BangEq => Op::Ne,
-            TokenKind::Greater => Op::Gt,
-            TokenKind::GreaterEqual => Op::Ge,
-            TokenKind::Less => Op::Lt,
-            TokenKind::LessEqual => Op::Le,
+            TokenKind::EqEq => BinaryOp::Eq,
+            TokenKind::BangEq => BinaryOp::Ne,
+            TokenKind::Greater => BinaryOp::Gt,
+            TokenKind::GreaterEqual => BinaryOp::Ge,
+            TokenKind::Less => BinaryOp::Lt,
+            TokenKind::LessEqual => BinaryOp::Le,
             _ => return None,
         })
     }
@@ -404,9 +404,9 @@ impl<'a> Parser<'a> {
             }
 
             let op = match self.current_token.kind {
-                TokenKind::Star => Op::Mul,
-                TokenKind::Slash => Op::Div,
-                TokenKind::Percent => Op::Rem,
+                TokenKind::Star => BinaryOp::Mul,
+                TokenKind::Slash => BinaryOp::Div,
+                TokenKind::Percent => BinaryOp::Rem,
                 _ => break,
             };
 
@@ -429,8 +429,8 @@ impl<'a> Parser<'a> {
             }
 
             let op = match self.current_token.kind {
-                TokenKind::Plus => Op::Add,
-                TokenKind::Minus => Op::Sub,
+                TokenKind::Plus => BinaryOp::Add,
+                TokenKind::Minus => BinaryOp::Sub,
                 _ => break,
             };
 

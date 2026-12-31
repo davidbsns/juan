@@ -1,19 +1,19 @@
-use juan_ast::{Op, UnaryOp};
+use juan_ast::{BinaryOp, UnaryOp};
 use juan_bytecode::Instruction;
 
-pub fn binary_instruction(op: Op) -> Instruction {
+pub fn binary_instruction(op: BinaryOp) -> Instruction {
     match op {
-        Op::Add => Instruction::Add {},
-        Op::Sub => Instruction::Sub {},
-        Op::Mul => Instruction::Mul {},
-        Op::Div => Instruction::Div {},
-        Op::Rem => Instruction::Rem {},
-        Op::Eq => Instruction::Eq {},
-        Op::Ne => Instruction::Ne {},
-        Op::Ge => Instruction::Ge {},
-        Op::Gt => Instruction::Gt {},
-        Op::Le => Instruction::Le {},
-        Op::Lt => Instruction::Lt {},
+        BinaryOp::Add => Instruction::Add {},
+        BinaryOp::Sub => Instruction::Sub {},
+        BinaryOp::Mul => Instruction::Mul {},
+        BinaryOp::Div => Instruction::Div {},
+        BinaryOp::Rem => Instruction::Rem {},
+        BinaryOp::Eq => Instruction::Eq {},
+        BinaryOp::Ne => Instruction::Ne {},
+        BinaryOp::Ge => Instruction::Ge {},
+        BinaryOp::Gt => Instruction::Gt {},
+        BinaryOp::Le => Instruction::Le {},
+        BinaryOp::Lt => Instruction::Lt {},
     }
 }
 

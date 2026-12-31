@@ -1,4 +1,4 @@
-use juan_ast::{Expr, ExprId, Literal, Op, ParsedModule, Stmt, SyntaxTree, UnaryOp};
+use juan_ast::{BinaryOp, Expr, ExprId, Literal, ParsedModule, Stmt, SyntaxTree, UnaryOp};
 use juan_diagnostics::error::SpannedError;
 use juan_lexer::{Lexer, error::LexerError, tokens::TokenKind};
 use juan_parser::{Parser, error::ParserError};
@@ -16,7 +16,7 @@ fn body(src: &str) -> (SyntaxTree, ExprId) {
 }
 
 #[track_caller]
-fn binary(tree: &SyntaxTree, id: ExprId, expected: Op) -> (ExprId, ExprId) {
+fn binary(tree: &SyntaxTree, id: ExprId, expected: BinaryOp) -> (ExprId, ExprId) {
     let Expr::BinaryOp { op, left, right } = tree[id].expr else {
         panic!("expected {expected:?}, got {:?}", tree[id]);
     };
@@ -83,22 +83,22 @@ fn literals_preserve_their_value_and_spelling() {
 #[test]
 fn comparisons_bind_more_loosely_than_arithmetic_on_both_sides() {
     for (symbol, op) in [
-        ("==", Op::Eq),
-        ("!=", Op::Ne),
-        (">", Op::Gt),
-        (">=", Op::Ge),
-        ("<", Op::Lt),
-        ("<=", Op::Le),
+        ("==", BinaryOp::Eq),
+        ("!=", BinaryOp::Ne),
+        (">", BinaryOp::Gt),
+        (">=", BinaryOp::Ge),
+        ("<", BinaryOp::Lt),
+        ("<=", BinaryOp::Le),
     ] {
         let expr = format!("a + b * c {symbol} d - e / f");
         let src = format!("module m\nfn f() => {expr}");
         let (tree, root) = body(&src);
         assert_eq!(tree[root].span.text(&src), expr);
         let (left, right) = binary(&tree, root, op);
-        let (a, product) = binary(&tree, left, Op::Add);
-        let (d, quotient) = binary(&tree, right, Op::Sub);
-        let (b, c) = binary(&tree, product, Op::Mul);
-        let (e, f) = binary(&tree, quotient, Op::Div);
+        let (a, product) = binary(&tree, left, BinaryOp::Add);
+        let (d, quotient) = binary(&tree, right, BinaryOp::Sub);
+        let (b, c) = binary(&tree, product, BinaryOp::Mul);
+        let (e, f) = binary(&tree, quotient, BinaryOp::Div);
         assert_eq!(
             [a, b, c, d, e, f].map(|id| tree[id].span.text(&src)),
             ["a", "b", "c", "d", "e", "f"]
@@ -109,10 +109,10 @@ fn comparisons_bind_more_loosely_than_arithmetic_on_both_sides() {
 #[test]
 fn operators_of_equal_precedence_group_to_the_left() {
     for (expr, outer, inner) in [
-        ("a-b-c", Op::Sub, Op::Sub),
-        ("a/b%c", Op::Rem, Op::Div),
-        ("a%b*c", Op::Mul, Op::Rem),
-        ("a+b-c", Op::Sub, Op::Add),
+        ("a-b-c", BinaryOp::Sub, BinaryOp::Sub),
+        ("a/b%c", BinaryOp::Rem, BinaryOp::Div),
+        ("a%b*c", BinaryOp::Mul, BinaryOp::Rem),
+        ("a+b-c", BinaryOp::Sub, BinaryOp::Add),
     ] {
         let src = format!("module m\nfn f() => {expr}");
         let (tree, root) = body(&src);
@@ -128,8 +128,8 @@ fn operators_of_equal_precedence_group_to_the_left() {
 #[test]
 fn grouping_can_override_associativity_and_nest_comparisons() {
     for (expr, outer, inner) in [
-        ("a-(b-c)", Op::Sub, Op::Sub),
-        ("a == (b < c)", Op::Eq, Op::Lt),
+        ("a-(b-c)", BinaryOp::Sub, BinaryOp::Sub),
+        ("a == (b < c)", BinaryOp::Eq, BinaryOp::Lt),
     ] {
         let src = format!("module m\nfn f() => {expr}");
         let (tree, root) = body(&src);
@@ -142,7 +142,7 @@ fn grouping_can_override_associativity_and_nest_comparisons() {
 fn postfix_calls_bind_before_prefix_operators() {
     let src = "module m\nfn f() => !-get() * 2";
     let (tree, root) = body(src);
-    let (left, _) = binary(&tree, root, Op::Mul);
+    let (left, _) = binary(&tree, root, BinaryOp::Mul);
     let Expr::UnaryOp {
         op: UnaryOp::Not,
         operand,
@@ -179,7 +179,7 @@ fn nested_calls_keep_argument_order_and_trailing_comma() {
         panic!("expected three arguments")
     };
     assert_eq!(tree[*inner].span.text(src), "inner(1, 2)");
-    binary(&tree, *comparison, Op::Lt);
+    binary(&tree, *comparison, BinaryOp::Lt);
     assert_eq!(tree[*flag].expr, Expr::Literal(Literal::Bool(false)));
 }
 
@@ -209,9 +209,9 @@ fn block_keeps_declarations_and_discarded_expressions_separate_from_tail() {
     assert_eq!(span.text(src), "let x: i32 = 1 + 2");
     assert_eq!(name.text(src), "x");
     assert_eq!(var_type.name.text(src), "i32");
-    binary(&tree, *value, Op::Add);
+    binary(&tree, *value, BinaryOp::Add);
     assert_eq!(tree[*discarded].span.text(src), "x");
-    binary(&tree, tail, Op::Mul);
+    binary(&tree, tail, BinaryOp::Mul);
 }
 
 #[test]
