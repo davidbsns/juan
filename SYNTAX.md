@@ -332,16 +332,18 @@ Juan has no reserved entry function. `main` is an ordinary name.
 
 Functions are free functions organized into modules. Juan does not have classes, inheritance or hidden instance methods.
 
-Functions have expression bodies or block bodies. A block body's value follows Section 4.1.
+Every parameter of a named function requires an explicit type. Omitting the return type declares a return type of `Unit`. These rules apply to both expression bodies and block bodies, including private functions. The compiler checks each body against its declared signature independently of its callers.
+
+A block body's value follows Section 4.1.
 
 ```juan
-// Expression function
-fn foo(): i32 => 8
+fn double(x: i32): i32 => x * 2
 
-// Block function
-fn foo(): i32 {
-    8
+fn quadruple(x: i32): i32 {
+    double(double(x))
 }
+
+fn reset() {} // Returns Unit
 ```
 
 ### 5.1 Parameter Access & Ownership
@@ -426,7 +428,7 @@ Owned callable slots conservatively carry runtime environment metadata, are move
 
 ### 5.4 Closures & Inferred Captures
 
-An anonymous `fn` expression creates a closure. Parameter types may be inferred when an expected function type is known.
+An anonymous `fn` expression creates a closure. A closure parameter may omit its type when the expected function type supplies it. Otherwise, the parameter requires an explicit type. In the following example, `value` has type `i32` from the signature of `double`.
 
 ```juan
 let double: fn(i32): i32 = fn(value) => value * 2
@@ -489,6 +491,8 @@ Function constraints are checked transitively. They are the only attributes allo
 
 ## 6. Variables, Constants & Expressions
 
+Local `let` and `let mut` bindings may omit their type annotations. The compiler infers a single type for each binding from its initializer and uses within the enclosing function. Conflicting type requirements are a compile-time error.
+
 Bindings may not shadow another binding in the same scope. A nested scope may shadow an outer binding.
 
 ```juan
@@ -496,7 +500,14 @@ let my_var = 8
 let mut counter = 8
 ```
 
-The inferred type of both bindings is `i32`. Numeric places may be incremented or decremented:
+Both bindings above default to `i32`. A later use can constrain an unsuffixed literal before numeric defaults apply (Section 16).
+
+```juan
+let count = 42
+let small: u8 = count // Both bindings have type u8
+```
+
+Numeric places may be incremented or decremented:
 
 ```juan
 let mut my_var = 8
@@ -576,7 +587,7 @@ alias EntityIndex = i32
 
 ### 7.2 Records
 
-Use `record` to declare a type with named fields. Enclose the fields in braces and separate them with commas.
+Use `record` to declare a type with named fields. Every field declaration requires an explicit type, even when the field has a default value. Enclose the fields in braces and separate them with commas.
 
 ```juan
 record Foo {

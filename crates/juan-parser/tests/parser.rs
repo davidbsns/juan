@@ -145,6 +145,40 @@ fn grouping_can_override_associativity_and_nest_comparisons() {
 }
 
 #[test]
+fn binary_span_includes_both_grouped_operands() {
+    let expr = "(1 + 2) * (3 + 4)";
+    let src = format!("module m\nfn f() => {expr}");
+    let (tree, root) = body(&src);
+    let (left, right) = binary(&tree, root, BinaryOp::Mul);
+    assert_eq!(tree[root].span.text(&src), expr);
+    for (id, text) in [(left, "(1 + 2)"), (right, "(3 + 4)")] {
+        assert_eq!(tree[id].span.text(&src), text);
+        let Expr::Group { inner } = tree[id].expr else {
+            panic!("expected a group, got {:?}", tree[id]);
+        };
+        binary(&tree, inner, BinaryOp::Add);
+    }
+}
+
+#[test]
+fn empty_multiline_parameter_and_argument_lists_keep_their_closing_parens() {
+    let src = "module m\nfn f(\n): i32 =>\n g(\n)";
+    let (tree, root) = body(src);
+    let Expr::Call { args, .. } = &tree[root].expr else {
+        panic!("expected a call");
+    };
+    assert!(args.is_empty());
+    assert_eq!(tree[root].span.text(src), "g(\n)");
+}
+
+#[test]
+fn missing_initializer_after_blank_lines_points_to_the_closing_brace() {
+    let src = "module m\nfn f() { let x: i32 =\n\n}";
+    let err = error_at(src, src.find('}').unwrap(), "}");
+    assert!(matches!(err.kind, ParserError::MissingInitializer));
+}
+
+#[test]
 fn postfix_calls_bind_before_prefix_operators() {
     let src = "module m\nfn f() => !-get() * 2";
     let (tree, root) = body(src);
@@ -214,10 +248,48 @@ fn block_keeps_declarations_and_discarded_expressions_separate_from_tail() {
     };
     assert_eq!(span.text(src), "let x: i32 = 1 + 2");
     assert_eq!(name.text(src), "x");
-    assert_eq!(var_type.name.text(src), "i32");
+    assert_eq!(var_type.as_ref().unwrap().name.text(src), "i32");
     binary(&tree, *value, BinaryOp::Add);
     assert_eq!(tree[*discarded].span.text(src), "x");
     binary(&tree, tail, BinaryOp::Mul);
+}
+
+#[test]
+fn ungroup_preserves_the_original_callee_and_identifier_spans() {
+    let src = "module m\nfn f() => (((identity)))(42)";
+    let (tree, root) = body(src);
+    let Expr::Call { callee, .. } = tree[root].expr else {
+        panic!("expected call");
+    };
+    let inner = tree.ungroup(callee);
+    assert_eq!(tree.ungroup(inner), inner);
+    assert_eq!(tree[inner].expr, Expr::Identifier);
+    assert_eq!(tree[inner].span.text(src), "identity");
+    assert_eq!(tree[callee].span.text(src), "(((identity)))");
+    assert_eq!(tree[root].span.text(src), "(((identity)))(42)");
+}
+
+#[test]
+fn inferred_declaration_preserves_multiline_initializer_without_a_type_span() {
+    let src = "module m\nfn f() { let x =\n (1 + 2)\nx }";
+    let (tree, root) = body(src);
+    let Expr::Block { statements, .. } = &tree[root].expr else {
+        panic!("expected block");
+    };
+    let [
+        Stmt::VariableDecl {
+            name,
+            span,
+            var_type: None,
+            value,
+        },
+    ] = statements.as_slice()
+    else {
+        panic!("expected one unannotated declaration");
+    };
+    assert_eq!(name.text(src), "x");
+    assert_eq!(span.text(src), "let x =\n (1 + 2)");
+    assert_eq!(tree[*value].span.text(src), "(1 + 2)");
 }
 
 #[test]

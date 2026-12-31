@@ -114,6 +114,11 @@ fn zero_remainder_divisor_has_its_own_error() {
 }
 
 #[test]
+fn negation_accepts_a_grouped_signed_minimum_magnitude() {
+    check("-(2147483648)", i32::MIN);
+}
+
+#[test]
 fn signed_minimum_literal_is_emitted_without_overflowing_negation() {
     check("-2147483648", i32::MIN);
     assert!(matches!(

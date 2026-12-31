@@ -8,7 +8,7 @@ pub enum Stmt {
     VariableDecl {
         name: Span,
         span: Span,
-        var_type: TypeRef,
+        var_type: Option<TypeRef>,
         value: ExprId,
     },
 }

@@ -29,10 +29,10 @@ pub enum ParserError {
     #[error("invalid literal")]
     InvalidLiteral,
 
-    #[error("expected an expression, found {found}")]
+    #[error("expected expression, found {found}")]
     ExpectedExpression { found: TokenKind },
 
-    #[error("expected a declaration, found {found}")]
+    #[error("expected declaration, found {found}")]
     ExpectedDeclaration { found: TokenKind },
 
     #[error("unclosed delimiter, expected `{expected}`")]
@@ -106,7 +106,7 @@ impl IntoDiagnostic for ParserError {
 
 fn alternatives(tokens: &[TokenKind]) -> String {
     match tokens {
-        [] => "a valid token".into(),
+        [] => "valid token".into(),
         [only] => only.to_string(),
         [first, second] => format!("{first} or {second}"),
         [rest @ .., last] => {

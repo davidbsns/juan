@@ -9,6 +9,7 @@ pub mod analyzer;
 mod context;
 pub mod error;
 mod func_analyzer;
+mod inference;
 mod type_resolver;
 
 pub struct SemanticModule<'a> {
@@ -20,7 +21,7 @@ pub struct SemanticModule<'a> {
 
 pub struct LocalInfo {
     pub name: Span,
-    pub type_span: Span,
+    pub type_span: Option<Span>,
     pub type_id: TypeId,
 }
 

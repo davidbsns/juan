@@ -10,9 +10,11 @@ impl Parser<'_> {
         let let_token = self.expect(TokenKind::Let)?;
         let var_token = self.expect(TokenKind::Identifier)?;
 
-        // This should be optional, but not for now
-        self.expect(TokenKind::Colon)?;
-        let ty = self.parse_type()?;
+        let var_type = if self.eat(TokenKind::Colon)? {
+            Some(self.parse_type()?)
+        } else {
+            None
+        };
 
         self.expect(TokenKind::Eq)?;
         self.skip_newlines()?;
@@ -29,7 +31,7 @@ impl Parser<'_> {
             name: var_token.span,
             span: Span::new(start, end),
             value,
-            var_type: ty,
+            var_type,
         })
     }
 

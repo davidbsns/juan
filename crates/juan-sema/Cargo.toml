@@ -15,6 +15,7 @@ juan-diagnostics.workspace = true
 juan-types.workspace = true
 thiserror.workspace = true
 index_vec.workspace = true
+serde.workspace = true
 
 [dev-dependencies]
 juan-lexer.workspace = true

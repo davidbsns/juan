@@ -13,3 +13,6 @@ phf.workspace = true
 thiserror.workspace = true
 juan-span.workspace = true
 juan-diagnostics.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

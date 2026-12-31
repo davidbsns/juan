@@ -11,3 +11,5 @@ rust-version.workspace = true
 [dependencies]
 juan-types.workspace = true
 juan-span.workspace = true
+serde.workspace = true
+index_vec.workspace = true

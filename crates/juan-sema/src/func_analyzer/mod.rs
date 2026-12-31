@@ -4,23 +4,32 @@ use index_vec::IndexVec;
 use juan_ast::{BinaryOp, Expr, ExprId, FunctionDecl, Literal, ParamDecl, Stmt, UnaryOp};
 use juan_diagnostics::error::SpannedError;
 use juan_span::Span;
-use juan_types::{FunctionSignature, Sign, TypeId, TypeKind};
+use juan_types::FunctionSignature;
 
 use crate::{
-    Binding, LocalId, LocalInfo, SemanticFunction,
+    Binding, LocalId,
     context::{AnalysisContext, ExprContext},
     error::{SemaError, SemaResult},
+    inference::{InferType, InferenceContext},
 };
 
 mod type_check;
+mod writeback;
+
+struct InferLocal {
+    name: Span,
+    type_span: Option<Span>,
+    ty: InferType,
+}
 
 pub(crate) struct FunctionAnalyzer<'a> {
     ctx: &'a AnalysisContext<'a>,
+    inference: InferenceContext<'a>,
 
     scopes: Vec<HashMap<&'a str, LocalId>>,
-    expr_types: HashMap<ExprId, TypeId>,
+    expr_types: HashMap<ExprId, InferType>,
     bindings: HashMap<ExprId, Binding>,
-    locals: IndexVec<LocalId, LocalInfo>,
+    locals: IndexVec<LocalId, InferLocal>,
     declarations: HashMap<Span, LocalId>,
 }
 
@@ -28,6 +37,7 @@ impl<'a> FunctionAnalyzer<'a> {
     pub fn new(ctx: &'a AnalysisContext) -> Self {
         Self {
             ctx,
+            inference: InferenceContext::new(ctx.types, ctx.primitives),
 
             scopes: vec![HashMap::new()],
             expr_types: HashMap::new(),
@@ -44,7 +54,10 @@ impl<'a> FunctionAnalyzer<'a> {
     ) -> SemaResult<()> {
         self.register_parameters(&func.params, signature)?;
 
-        self.analyze_expr(func.body, ExprContext::Expected(signature.return_type))?;
+        self.analyze_expr(
+            func.body,
+            ExprContext::Expected(InferType::Known(signature.return_type)),
+        )?;
 
         Ok(())
     }
@@ -55,9 +68,11 @@ impl<'a> FunctionAnalyzer<'a> {
         signature: &FunctionSignature,
     ) -> SemaResult<()> {
         for (param, &ty) in params.iter().zip(&signature.parameter_types) {
+            let ty = InferType::Known(ty);
+
             self.declare_local(
                 param.name,
-                param.ty.name,
+                Some(param.ty.name),
                 ty,
                 SemaError::DuplicateParameterName,
             )?;
@@ -66,60 +81,45 @@ impl<'a> FunctionAnalyzer<'a> {
         Ok(())
     }
 
-    fn analyze_expr(&mut self, id: ExprId, context: ExprContext) -> SemaResult<TypeId> {
+    fn analyze_expr(&mut self, id: ExprId, context: ExprContext) -> SemaResult<InferType> {
         let node = &self.ctx.ast[id];
 
         let ty = match &node.expr {
-            Expr::Literal(literal) => match literal {
-                Literal::Int(value) => {
-                    self.integer_literal(*value, Sign::Positive, context, node.span)?
-                }
-                Literal::Bool(_) => self.ctx.primitives.bool,
-            },
+            Expr::Literal(literal) => self.analyze_literal(literal),
 
             Expr::BinaryOp { left, right, op } => {
-                let expected = match op {
+                let lhs = self.analyze_expr(*left, ExprContext::Value)?;
+                let rhs = self.analyze_expr(*right, ExprContext::Value)?;
+
+                self.unify(lhs, rhs, self.ctx.ast[*right].span)?;
+
+                match op {
                     BinaryOp::Add
                     | BinaryOp::Sub
                     | BinaryOp::Mul
                     | BinaryOp::Div
-                    | BinaryOp::Rem => self.expected_integer(context),
-                    _ => None,
-                };
+                    | BinaryOp::Rem => lhs,
 
-                let hint = expected.or_else(|| self.integer_hint(*right));
-                let lhs = self.analyze_expr(
-                    *left,
-                    hint.map_or(ExprContext::Value, ExprContext::Expected),
-                )?;
-
-                self.analyze_expr(*right, ExprContext::Expected(lhs))?;
-
-                self.check_binary_op(*op, lhs, node.span)?
+                    BinaryOp::Eq
+                    | BinaryOp::Ne
+                    | BinaryOp::Gt
+                    | BinaryOp::Ge
+                    | BinaryOp::Lt
+                    | BinaryOp::Le => InferType::Known(self.ctx.primitives.bool),
+                }
             }
 
             Expr::UnaryOp { operand, op } => {
-                let ty = match (op, &self.ctx.ast[*operand].expr) {
-                    (UnaryOp::Neg, Expr::Literal(Literal::Int(value))) => {
-                        let ty =
-                            self.integer_literal(*value, Sign::Negative, context, node.span)?;
+                let ty = self.analyze_expr(*operand, ExprContext::Value)?;
 
-                        self.expr_types.insert(*operand, ty);
-
-                        ty
+                match op {
+                    UnaryOp::Neg => ty,
+                    UnaryOp::Not => {
+                        let boolean = InferType::Known(self.ctx.primitives.bool);
+                        self.unify(boolean, ty, self.ctx.ast[*operand].span)?;
+                        boolean
                     }
-
-                    (UnaryOp::Neg, _) => {
-                        let hint = self.expected_integer(context);
-                        self.analyze_expr(
-                            *operand,
-                            hint.map_or(ExprContext::Value, ExprContext::Expected),
-                        )?
-                    }
-
-                    (UnaryOp::Not, _) => self.analyze_expr(*operand, ExprContext::Value)?,
-                };
-                self.check_unary_op(*op, ty, node.span)?
+                }
             }
 
             Expr::Block { statements, tail } => {
@@ -137,15 +137,25 @@ impl<'a> FunctionAnalyzer<'a> {
                             var_type,
                             ..
                         } => {
-                            let expected =
-                                self.ctx.resolver.resolve_type(var_type, self.ctx.src)?;
+                            let (ty, type_span) = match var_type {
+                                Some(ty) => {
+                                    let expected = InferType::Known(
+                                        self.ctx.resolver.resolve_type(ty, self.ctx.src)?,
+                                    );
 
-                            self.analyze_expr(*value, ExprContext::Expected(expected))?;
+                                    (
+                                        self.analyze_expr(*value, ExprContext::Expected(expected))?,
+                                        Some(ty.name),
+                                    )
+                                }
+
+                                None => (self.analyze_expr(*value, ExprContext::Value)?, None),
+                            };
 
                             self.declare_local(
                                 *name,
-                                var_type.name,
-                                expected,
+                                type_span,
+                                ty,
                                 SemaError::DuplicateVariableName,
                             )?;
                         }
@@ -154,7 +164,7 @@ impl<'a> FunctionAnalyzer<'a> {
 
                 let type_id = match tail {
                     Some(tail) => self.analyze_expr(*tail, context)?,
-                    None => self.ctx.primitives.unit,
+                    None => InferType::Known(self.ctx.primitives.unit),
                 };
                 self.scopes.pop();
 
@@ -166,7 +176,10 @@ impl<'a> FunctionAnalyzer<'a> {
                 then_branch,
                 else_branch,
             } => {
-                self.analyze_expr(*condition, ExprContext::Expected(self.ctx.primitives.bool))?;
+                self.analyze_expr(
+                    *condition,
+                    ExprContext::Expected(InferType::Known(self.ctx.primitives.bool)),
+                )?;
 
                 match (context, else_branch) {
                     (ExprContext::Discard, _) => {
@@ -174,10 +187,12 @@ impl<'a> FunctionAnalyzer<'a> {
                         if let Some(branch) = else_branch {
                             self.analyze_expr(*branch, ExprContext::Discard)?;
                         }
-                        self.ctx.primitives.unit
+                        InferType::Known(self.ctx.primitives.unit)
                     }
 
-                    (ExprContext::Expected(ty), None) if ty == self.ctx.primitives.unit => {
+                    (ExprContext::Expected(ty), None)
+                        if ty == InferType::Known(self.ctx.primitives.unit) =>
+                    {
                         self.analyze_expr(*then_branch, context)?;
                         ty
                     }
@@ -190,16 +205,8 @@ impl<'a> FunctionAnalyzer<'a> {
                     }
 
                     (_, Some(branch)) => {
-                        let then_context = match context {
-                            ExprContext::Value => self
-                                .integer_hint(*branch)
-                                .map_or(context, ExprContext::Expected),
-                            _ => context,
-                        };
-
-                        let ty = self.analyze_expr(*then_branch, then_context)?;
+                        let ty = self.analyze_expr(*then_branch, context)?;
                         self.analyze_expr(*branch, ExprContext::Expected(ty))?;
-
                         ty
                     }
                 }
@@ -223,11 +230,11 @@ impl<'a> FunctionAnalyzer<'a> {
 
                 self.bindings.insert(id, binding);
 
-                self.locals[local].type_id
+                self.locals[local].ty
             }
 
             Expr::Call { callee, args } => {
-                let node = &self.ctx.ast[*callee];
+                let node = &self.ctx.ast[self.ctx.ast.ungroup(*callee)];
                 if !matches!(node.expr, Expr::Identifier) {
                     return Err(SpannedError {
                         kind: SemaError::InvalidCallee,
@@ -266,74 +273,26 @@ impl<'a> FunctionAnalyzer<'a> {
                 }
 
                 for (&arg, &expected) in args.iter().zip(&func.parameter_types) {
-                    self.analyze_expr(arg, ExprContext::Expected(expected))?;
+                    self.analyze_expr(arg, ExprContext::Expected(InferType::Known(expected)))?;
                 }
 
                 self.bindings.insert(*callee, Binding::Function(*func_id));
 
-                func.return_type
+                InferType::Known(func.return_type)
             }
 
             Expr::Group { inner } => self.analyze_expr(*inner, context)?,
         };
 
         if let ExprContext::Expected(expected) = context {
-            self.check_type(expected, ty, node.span)?;
+            self.unify(expected, ty, node.span)?;
         }
 
         self.expr_types.insert(id, ty);
         Ok(ty)
     }
 
-    fn expected_integer(&self, context: ExprContext) -> Option<TypeId> {
-        match context {
-            ExprContext::Expected(id) if self.ctx.types.get(id).is_integer() => Some(id),
-            _ => None,
-        }
-    }
-
-    fn integer_hint(&self, id: ExprId) -> Option<TypeId> {
-        let node = &self.ctx.ast[id];
-        let ty = match &node.expr {
-            Expr::Identifier => {
-                let name = node.span.text(self.ctx.src);
-                let local = self.scopes.iter().rev().find_map(|scope| scope.get(name))?;
-                self.locals[*local].type_id
-            }
-
-            Expr::Call { callee, .. } => {
-                let name = self.ctx.ast[*callee].span.text(self.ctx.src);
-                let function = self.ctx.functions.get(name)?;
-                self.ctx.signatures[*function].return_type
-            }
-
-            Expr::UnaryOp {
-                op: UnaryOp::Neg,
-                operand,
-            } => return self.integer_hint(*operand),
-
-            Expr::BinaryOp {
-                op: BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem,
-                left,
-                right,
-            } => {
-                return self
-                    .integer_hint(*left)
-                    .or_else(|| self.integer_hint(*right));
-            }
-
-            Expr::Block {
-                statements,
-                tail: Some(tail),
-            } if statements.is_empty() => return self.integer_hint(*tail),
-
-            _ => return None,
-        };
-
-        self.ctx.types.get(ty).is_integer().then_some(ty)
-    }
-
-    fn integer_literal(
+    /*fn integer_literal(
         &self,
         value: u128,
         sign: Sign,
@@ -367,13 +326,20 @@ impl<'a> FunctionAnalyzer<'a> {
         }
 
         Ok(id)
+    }*/
+
+    fn analyze_literal(&mut self, literal: &Literal) -> InferType {
+        match literal {
+            Literal::Int(_) => self.inference.fresh_integer(),
+            Literal::Bool(_) => InferType::Known(self.ctx.primitives.bool),
+        }
     }
 
     fn declare_local(
         &mut self,
         name: Span,
-        type_span: Span,
-        type_id: TypeId,
+        type_span: Option<Span>,
+        ty: InferType,
         duplicate: fn(String) -> SemaError,
     ) -> SemaResult<LocalId> {
         let ident = name.text(self.ctx.src);
@@ -386,25 +352,15 @@ impl<'a> FunctionAnalyzer<'a> {
             });
         }
 
-        let id = self.locals.push(LocalInfo {
+        let id = self.locals.push(InferLocal {
             name,
             type_span,
-            type_id,
+            ty,
         });
 
         self.declarations.insert(name, id);
         scope.insert(ident, id);
 
         Ok(id)
-    }
-
-    pub fn finish(self, signature: FunctionSignature) -> SemanticFunction {
-        SemanticFunction {
-            signature,
-            expr_types: self.expr_types,
-            bindings: self.bindings,
-            locals: self.locals,
-            declarations: self.declarations,
-        }
     }
 }

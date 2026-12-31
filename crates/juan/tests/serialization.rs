@@ -56,6 +56,34 @@ fn decoded_signatures_preserve_parameter_order_and_return_types() {
 }
 
 #[test]
+fn decoded_recursive_function_preserves_shadowing_and_nested_branches() {
+    let source = "module series
+        fn sum(n: i32): i32 {
+            let done = n <= 0
+            if done { 0 } else {
+                let previous = {
+                    let n = n - 1
+                    ((sum))(n)
+                }
+                if n == 1 { 1 } else { previous + n }
+            }
+        }
+        fn zero(): i32 => sum(0)
+        fn one(): i32 => sum(1)
+        fn many(): i32 => sum(10)";
+    for module in [compile(source).unwrap(), round_trip(source)] {
+        let mut vm = VM::new();
+        vm.load(module).unwrap();
+        for (name, expected) in [("many", 55), ("zero", 0), ("one", 1)] {
+            assert_eq!(
+                vm.call(format!("series.{name}")).unwrap(),
+                Value::I32(expected)
+            );
+        }
+    }
+}
+
+#[test]
 fn decoded_module_runs_by_name_in_a_fresh_vm() {
     let mut vm = VM::new();
     vm.load(CompiledModule::from_bytes(&EXAMPLE).unwrap())

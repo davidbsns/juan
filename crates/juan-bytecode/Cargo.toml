@@ -16,3 +16,6 @@ serde.workspace = true
 postcard.workspace = true
 thiserror.workspace = true
 index_vec.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

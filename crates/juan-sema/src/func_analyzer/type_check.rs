@@ -3,7 +3,10 @@ use juan_diagnostics::error::SpannedError;
 use juan_span::Span;
 use juan_types::{TypeId, TypeKind};
 
-use crate::error::{SemaError, SemaResult};
+use crate::{
+    error::{DiagnosticType, SemaError, SemaResult},
+    inference::{InferKind, InferType, error::InferenceError},
+};
 
 use super::FunctionAnalyzer;
 
@@ -53,17 +56,37 @@ impl<'a> FunctionAnalyzer<'a> {
         }
     }
 
-    pub(super) fn check_type(&self, expected: TypeId, found: TypeId, span: Span) -> SemaResult<()> {
-        if expected != found {
-            return Err(SpannedError {
-                kind: SemaError::TypeMismatch {
-                    expected: *self.ctx.types.get(expected),
-                    found: *self.ctx.types.get(found),
-                },
-                span,
-            });
-        }
+    pub(super) fn unify(
+        &mut self,
+        expected: InferType,
+        found: InferType,
+        span: Span,
+    ) -> SemaResult<()> {
+        self.inference.unify(expected, found).map_err(|err| {
+            let known = |id| DiagnosticType::Known(*self.ctx.types.get(id));
+            let (expected, found) = match err {
+                InferenceError::TypeMismatch { expected, found } => (known(expected), known(found)),
+                InferenceError::ConstraintMismatch {
+                    expected: kind,
+                    found,
+                } => {
+                    let constraint = match kind {
+                        InferKind::Integer => DiagnosticType::Integer,
+                        InferKind::General => unreachable!("general variables accept every type"),
+                    };
 
-        Ok(())
+                    if self.inference.resolve(expected).is_some() {
+                        (known(found), constraint)
+                    } else {
+                        (constraint, known(found))
+                    }
+                }
+            };
+
+            SpannedError {
+                kind: SemaError::TypeMismatch { expected, found },
+                span,
+            }
+        })
     }
 }

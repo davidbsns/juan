@@ -32,6 +32,16 @@ fn literal_initializers_preserve_type_and_value() {
 }
 
 #[test]
+fn inferred_locals_survive_shadowing_and_branch_selection() {
+    for (flag, expected) in [("true", 42), ("false", 40)] {
+        let body = format!(
+            "let x = 20\nlet flag = {flag}\nlet y = if flag {{ let x = x + 2\nx }} else {{ x }}\nx + y"
+        );
+        assert_i32(&body, expected);
+    }
+}
+
+#[test]
 fn initializer_can_read_earlier_locals() {
     assert_i32(
         "let x: i32 = -3

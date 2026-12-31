@@ -9,6 +9,21 @@ use thiserror::Error;
 
 pub type SemaResult<T> = Result<T, SpannedError<SemaError>>;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiagnosticType {
+    Known(TypeKind),
+    Integer,
+}
+
+impl std::fmt::Display for DiagnosticType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Known(ty) => write!(f, "`{ty}`"),
+            Self::Integer => f.write_str("integer"),
+        }
+    }
+}
+
 #[derive(Error, Debug)]
 pub enum SemaError {
     #[error("unknown type: {0}")]
@@ -42,8 +57,14 @@ pub enum SemaError {
     #[error("operator `{}` does not support operands of type `{ty}`", binary_symbol(*.op))]
     InvalidBinaryOperator { op: BinaryOp, ty: TypeKind },
 
-    #[error("expected `{expected}`, found `{found}`")]
-    TypeMismatch { expected: TypeKind, found: TypeKind },
+    #[error("expected {expected}, found {found}")]
+    TypeMismatch {
+        expected: DiagnosticType,
+        found: DiagnosticType,
+    },
+
+    #[error("cannot infer type")]
+    CannotInfer,
 
     #[error("missing `else` branch")]
     MissingElse,
@@ -139,7 +160,12 @@ impl IntoDiagnostic for SemaError {
 
             Self::TypeMismatch { found, .. } => Diagnostic::error(span, msg)
                 .code("E0210")
-                .label(span, &format!("this expression has type `{found}`")),
+                .label(span, &format!("found {found} here")),
+
+            Self::CannotInfer => Diagnostic::error(span, msg)
+                .code("E0215")
+                .label(span, "the type of this expression is unclear")
+                .help("Add a type annotation to specify the intended type."),
 
             Self::MissingElse => Diagnostic::error(span, msg)
                 .code("E0212")

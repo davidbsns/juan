@@ -43,7 +43,8 @@ impl<'a> FunctionCompiler<'a> {
 
             Expr::UnaryOp { op, operand } => {
                 if *op == UnaryOp::Neg
-                    && self.ast[*operand].expr == Expr::Literal(Literal::Int(1 << 31))
+                    && self.ast[self.ast.ungroup(*operand)].expr
+                        == Expr::Literal(Literal::Int(1 << 31))
                 {
                     self.chunk.emit(Instruction::PushInt { value: i32::MIN });
                 } else {

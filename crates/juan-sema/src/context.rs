@@ -2,9 +2,9 @@ use std::collections::HashMap;
 
 use index_vec::IndexSlice;
 use juan_ast::SyntaxTree;
-use juan_types::{FunctionSignature, PrimitiveTypes, TypeId, TypeTable};
+use juan_types::{FunctionSignature, PrimitiveTypes, TypeTable};
 
-use crate::{FunctionId, type_resolver::TypeResolver};
+use crate::{FunctionId, inference::InferType, type_resolver::TypeResolver};
 
 pub(crate) struct AnalysisContext<'a> {
     pub ast: &'a SyntaxTree,
@@ -21,6 +21,6 @@ pub(crate) struct AnalysisContext<'a> {
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum ExprContext {
     Value,
-    Expected(TypeId),
+    Expected(InferType),
     Discard,
 }

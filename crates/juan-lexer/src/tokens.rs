@@ -74,10 +74,10 @@ impl Display for TokenKind {
             Self::Greater => write!(f, ">"),
             Self::GreaterEqual => write!(f, ">="),
             Self::FatArrow => write!(f, "=>"),
-            Self::Identifier => write!(f, "an identifier"),
-            Self::Str => write!(f, "a string literal"),
-            Self::Int => write!(f, "an integer literal"),
-            Self::Float => write!(f, "a floating-point literal"),
+            Self::Identifier => write!(f, "identifier"),
+            Self::Str => write!(f, "string"),
+            Self::Int => write!(f, "integer"),
+            Self::Float => write!(f, "float"),
             Self::True => write!(f, "true"),
             Self::False => write!(f, "false"),
             Self::Plus => write!(f, "+"),
@@ -85,7 +85,7 @@ impl Display for TokenKind {
             Self::Star => write!(f, "*"),
             Self::Slash => write!(f, "/"),
             Self::Percent => write!(f, "%"),
-            Self::Newline => write!(f, "a newline"),
+            Self::Newline => write!(f, "newline"),
             Self::Eof => write!(f, "end of file"),
         }
     }

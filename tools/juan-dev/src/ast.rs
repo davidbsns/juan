@@ -51,12 +51,12 @@ fn expression(tree: &SyntaxTree, input: &str, id: ExprId, depth: usize, role: &s
                         value,
                         ..
                     } => {
-                        println!(
-                            "{:depth$}  let {}: {}",
-                            "",
-                            name.text(input),
-                            var_type.name.text(input)
-                        );
+                        let name = name.text(input);
+                        if let Some(ty) = var_type {
+                            println!("{:depth$}  let {name}: {}", "", ty.name.text(input));
+                        } else {
+                            println!("{:depth$}  let {name}", "");
+                        }
                         expression(tree, input, *value, depth + 4, "value");
                     }
                 }

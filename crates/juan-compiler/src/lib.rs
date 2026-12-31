@@ -31,7 +31,7 @@ impl Compiler {
             for (id, span) in func
                 .locals
                 .iter()
-                .map(|local| (local.type_id, local.type_span))
+                .map(|local| (local.type_id, local.type_span.unwrap_or(local.name)))
                 .chain([(func.signature.return_type, return_span)])
             {
                 let kind = *module.types.get(id);

@@ -8,6 +8,33 @@ use juan_sema::error::SemaError;
 use juan_vm::error::VMError;
 
 #[test]
+fn multiline_function_body_and_initializer_stop_at_the_next_statement() {
+    let src = "module test
+        fn double(
+            n: i32,
+        ): i32 =>
+            n * 2
+        fn main(): i32 {
+            let x: i32 =
+                double(
+                    21,
+                )
+            -((x))
+        }";
+    for source in [src.to_owned(), src.replace('\n', "\r\n")] {
+        assert_eq!(run(&source).unwrap(), Value::I32(-42));
+    }
+}
+
+#[test]
+fn grouped_callee_resolves_to_the_underlying_function() {
+    let src = "module test
+        fn identity(n: i32): i32 => n
+        fn main(): i32 => ((identity))(42)";
+    assert_eq!(run(src).unwrap(), Value::I32(42));
+}
+
+#[test]
 fn main_can_call_a_later_definition() {
     let source = "module test
         fn main(): i32 => answer()

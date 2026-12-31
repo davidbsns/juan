@@ -81,7 +81,7 @@ impl<'a> Analyzer<'a> {
 
             analyzer.analyze(func, signature)?;
 
-            functions.push(analyzer.finish(signature.clone()));
+            functions.push(analyzer.writeback(func.body, signature.clone())?);
         }
 
         Ok(functions)

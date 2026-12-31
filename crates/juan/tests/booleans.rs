@@ -51,6 +51,19 @@ fn all_comparisons_handle_less_equal_and_greater_operands() {
 }
 
 #[test]
+fn equality_executes_value_blocks_on_either_side() {
+    for (block, expected) in [
+        ("{ 1 }", true),
+        ("{ let n = 1\nn }", true),
+        ("{ let n: i32 = 1\nn + 1 }", false),
+        ("{ if true { 1 } else { 2 } }", true),
+    ] {
+        check(format_args!("1 == {block}"), expected);
+        check(format_args!("{block} == 1"), expected);
+    }
+}
+
+#[test]
 fn arithmetic_binds_before_comparisons() {
     check("1 + 2 * 3 == 14 / 2", true);
     check("9 - 4 < 2 * 2", false);

@@ -22,6 +22,21 @@ fn assert_i32(body: &str, expected: i32) {
 }
 
 #[test]
+fn inferred_and_annotated_bindings_can_shadow_each_other() {
+    for (outer, inner) in [("x", "x: bool"), ("x: i32", "x")] {
+        let body = format!(
+            "let {outer} = 40
+            let delta = {{
+                let {inner} = x == 40
+                if x {{ 2 }} else {{ 0 }}
+            }}
+            x + delta"
+        );
+        assert_i32(&body, 42);
+    }
+}
+
+#[test]
 fn lookup_crosses_multiple_intermediate_scopes() {
     let src = "module test
         fn main(): i32 {
