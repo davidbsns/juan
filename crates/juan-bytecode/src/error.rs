@@ -1,5 +1,6 @@
 use std::convert::Infallible;
 
+use juan_types::TypeId;
 use postcard::UnexpectedEnd;
 use thiserror::Error;
 
@@ -7,8 +8,8 @@ pub type EncodeError = postcard::SerializerError<Infallible, Infallible>;
 
 #[derive(Debug, Error)]
 pub enum DecodeError {
-    #[error("unknown type ID {0} in function signature")]
-    InvalidTypeId(u32),
+    #[error("unknown type ID {} in function signature", .0.index())]
+    InvalidTypeId(TypeId),
 
     #[error("invalid bytecode header")]
     InvalidHeader,

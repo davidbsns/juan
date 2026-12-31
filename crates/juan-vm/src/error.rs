@@ -1,7 +1,7 @@
 use std::array::TryFromSliceError;
 
 use juan_bytecode::Opcode;
-use juan_types::TypeKind;
+use juan_types::{FunctionId, ModuleId, TypeKind};
 use num_enum::TryFromPrimitiveError;
 use thiserror::Error;
 
@@ -19,11 +19,11 @@ pub enum VMError {
     #[error("function not found: {name} in module {module}")]
     FunctionNotFound { module: String, name: String },
 
-    #[error("invalid module ID: {0}")]
-    InvalidModuleId(u32),
+    #[error("invalid module ID: {}", .0.index())]
+    InvalidModuleId(ModuleId),
 
-    #[error("invalid function ID: {0}")]
-    InvalidFunctionId(u32),
+    #[error("invalid function ID: {}", .0.index())]
+    InvalidFunctionId(FunctionId),
 
     #[error("invalid operand type: {got}, expected: {expected}")]
     InvalidOperandType { expected: TypeKind, got: TypeKind },

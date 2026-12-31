@@ -1,8 +1,8 @@
 use juan_ast::{Expr, ParsedModule, Stmt};
 use juan_lexer::Lexer;
 use juan_parser::Parser;
-use juan_sema::{Binding, FunctionId, LocalId, SemanticModule, analyzer::Analyzer};
-use juan_types::{IntType, TypeKind};
+use juan_sema::{Binding, SemanticModule, analyzer::Analyzer};
+use juan_types::{FunctionId, IntType, LocalId, TypeKind};
 
 #[track_caller]
 fn parse(src: &str) -> ParsedModule {
@@ -39,7 +39,7 @@ fn signatures_and_ids_follow_declaration_order() {
     assert_eq!(module.lookup.len(), expected.len());
     assert_eq!(module.functions.len(), expected.len());
     for (i, (name, params, result)) in expected.into_iter().enumerate() {
-        assert_eq!(module.lookup[name], FunctionId(i as u32));
+        assert_eq!(module.lookup[name], FunctionId::new(i));
         let signature = &module.functions[i].signature;
         assert!(
             signature
@@ -80,7 +80,7 @@ fn declarations_include_unused_parameters_and_locals() {
     assert_eq!(func.declarations.len(), 4);
     assert!(func.bindings.is_empty());
     for (index, span) in names.enumerate() {
-        assert_eq!(func.declarations[&span], LocalId(index as u32));
+        assert_eq!(func.declarations[&span], LocalId::new(index));
         assert_eq!(func.locals[index].name, span);
     }
 }
@@ -96,10 +96,10 @@ fn check_reads(module: &SemanticModule<'_>, src: &str, index: usize, expected: &
         let Binding::Local(local) = binding else {
             panic!("unexpected function binding at {:?}", node.span);
         };
-        let declaration = func.locals[local.0 as usize].name;
+        let declaration = func.locals[*local].name;
         assert_eq!(func.declarations[&declaration], *local);
         assert_eq!(declaration.text(src), node.span.text(src));
-        reads.push((node.span.start(), (node.span.text(src), local.0)));
+        reads.push((node.span.start(), (node.span.text(src), local.raw())));
     }
     reads.sort_by_key(|&(start, _)| start);
     let actual: Vec<_> = reads.into_iter().map(|(_, read)| read).collect();
@@ -160,7 +160,7 @@ fn nested_initializer_binds_each_read_to_its_own_declaration() {
     let outer = declarations[0].1;
     let inner = declarations[1].1;
     assert_ne!(outer, inner);
-    check_reads(&module, src, 0, &[("x", inner.0), ("x", outer.0)]);
+    check_reads(&module, src, 0, &[("x", inner.raw()), ("x", outer.raw())]);
 }
 
 #[test]
@@ -178,7 +178,7 @@ fn forward_mutual_and_recursive_calls_bind_the_callee_identifier() {
         };
         let bindings = &module.functions[i].bindings;
         assert_eq!(bindings.len(), 1);
-        assert!(matches!(bindings[callee], Binding::Function(id) if id == FunctionId(target)));
+        assert!(matches!(bindings[callee], Binding::Function(id) if id == FunctionId::new(target)));
     }
 }
 
@@ -196,10 +196,10 @@ fn nested_calls_resolve_both_callees_and_all_arguments() {
         let node = &ast.tree[id];
         assert!(matches!(node.expr, Expr::Identifier));
         match node.span.text(src) {
-            "add" => assert!(matches!(binding, Binding::Function(FunctionId(2)))),
-            "neg" => assert!(matches!(binding, Binding::Function(FunctionId(1)))),
-            "x" => assert!(matches!(binding, Binding::Local(LocalId(0)))),
-            "y" => assert!(matches!(binding, Binding::Local(LocalId(1)))),
+            "add" => assert!(matches!(binding, Binding::Function(id) if *id == FunctionId::new(2))),
+            "neg" => assert!(matches!(binding, Binding::Function(id) if *id == FunctionId::new(1))),
+            "x" => assert!(matches!(binding, Binding::Local(id) if *id == LocalId::new(0))),
+            "y" => assert!(matches!(binding, Binding::Local(id) if *id == LocalId::new(1))),
             other => panic!("unexpected binding for {other}"),
         }
     }

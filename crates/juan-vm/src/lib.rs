@@ -1,13 +1,14 @@
 use std::collections::HashMap;
 
+use index_vec::IndexVec;
 use juan_bytecode::{Chunk, CompiledModule, Opcode};
-use juan_types::{IntType, TypeKind};
+use juan_types::{FunctionId, IntType, ModuleId, TypeKind};
 
 use crate::{call_frame::CallFrame, error::VMError, value::Value};
 
 pub struct VM {
-    modules: Vec<CompiledModule>,
-    modules_lookup: HashMap<String, u32>,
+    modules: IndexVec<ModuleId, CompiledModule>,
+    modules_lookup: HashMap<String, ModuleId>,
 }
 
 mod call_frame;
@@ -23,7 +24,7 @@ impl Default for VM {
 impl VM {
     pub fn new() -> Self {
         Self {
-            modules: vec![],
+            modules: IndexVec::new(),
             modules_lookup: HashMap::new(),
         }
     }
@@ -33,19 +34,19 @@ impl VM {
             return Err(VMError::ModuleAlreadyLoaded(module.name));
         }
 
-        self.modules_lookup
-            .insert(module.name.clone(), (self.modules.len()) as u32);
-        self.modules.push(module);
+        let name = module.name.clone();
+        let id = self.modules.push(module);
+        self.modules_lookup.insert(name, id);
 
         Ok(())
     }
 
-    fn get_module(&self, module_name: &str) -> Result<(&u32, &CompiledModule), VMError> {
+    fn get_module(&self, module_name: &str) -> Result<(&ModuleId, &CompiledModule), VMError> {
         let Some(module_id) = self.modules_lookup.get(module_name) else {
             return Err(VMError::ModuleNotFound(module_name.to_string()));
         };
 
-        let Some(module) = self.modules.get(*module_id as usize) else {
+        let Some(module) = self.modules.get(*module_id) else {
             return Err(VMError::ModuleNotFound(module_name.to_string()));
         };
 
@@ -66,7 +67,7 @@ impl VM {
             });
         };
 
-        let Some(function) = module.functions.get(*func_id as usize) else {
+        let Some(function) = module.functions.get(*func_id) else {
             return Err(VMError::FunctionNotFound {
                 module: module_name.to_string(),
                 name: func_name.to_string(),
@@ -143,6 +144,7 @@ impl VM {
 
                 Ok(Opcode::Call) => {
                     let func_id = self.read_u32(&mut call_frame.ip, bytes)?;
+                    let func_id = FunctionId::from_raw(func_id);
                     let arg_count = self.read_u32(&mut call_frame.ip, bytes)?;
 
                     let stack_base = stack
@@ -152,11 +154,11 @@ impl VM {
 
                     let module_id = call_frame.module_id;
 
-                    let Some(module) = self.modules.get(module_id as usize) else {
+                    let Some(module) = self.modules.get(module_id) else {
                         return Err(VMError::InvalidModuleId(module_id));
                     };
 
-                    let Some(function) = module.functions.get(func_id as usize) else {
+                    let Some(function) = module.functions.get(func_id) else {
                         return Err(VMError::InvalidFunctionId(func_id));
                     };
 
@@ -366,13 +368,13 @@ impl VM {
         }
     }
 
-    fn get_chunk(&self, func_id: u32, module_id: u32) -> Result<&Chunk, VMError> {
+    fn get_chunk(&self, func_id: FunctionId, module_id: ModuleId) -> Result<&Chunk, VMError> {
         Ok(&self
             .modules
-            .get(module_id as usize)
+            .get(module_id)
             .ok_or(VMError::InvalidModuleId(module_id))?
             .functions
-            .get(func_id as usize)
+            .get(func_id)
             .ok_or(VMError::InvalidFunctionId(func_id))?
             .chunk)
     }

@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use index_vec::IndexSlice;
 use juan_ast::SyntaxTree;
 use juan_types::{FunctionSignature, PrimitiveTypes, TypeId, TypeTable};
 
@@ -14,7 +15,7 @@ pub(crate) struct AnalysisContext<'a> {
     pub resolver: &'a TypeResolver,
 
     pub functions: &'a HashMap<&'a str, FunctionId>,
-    pub signatures: &'a [FunctionSignature],
+    pub signatures: &'a IndexSlice<FunctionId, [FunctionSignature]>,
 }
 
 #[derive(Debug, Clone, Copy)]

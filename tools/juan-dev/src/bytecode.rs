@@ -9,13 +9,13 @@ pub fn print(module: &CompiledModule) -> Result<(), DevError> {
             .signature
             .parameter_types
             .iter()
-            .map(|ty| module.types[ty.0 as usize].to_string())
+            .map(|ty| module.types[*ty].to_string())
             .collect::<Vec<_>>()
             .join(", ");
         println!(
             "\n#{id} {} [{params}] -> {}  ({} locals, {} bytes)",
             f.name,
-            module.types[f.signature.return_type.0 as usize],
+            module.types[f.signature.return_type],
             f.local_count,
             bytes.len()
         );

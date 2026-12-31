@@ -31,6 +31,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a"
 
 [[package]]
+name = "index_vec"
+version = "0.1.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "44faf5bb8861a9c72e20d3fb0fdbd59233e43056e2b80475ab0aacdc2e781355"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "indexmap"
 version = "2.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -52,6 +61,7 @@ dependencies = [
 name = "juan-bytecode"
 version = "0.1.0"
 dependencies = [
+ "index_vec",
  "juan-sema",
  "juan-types",
  "num_enum",
@@ -64,6 +74,7 @@ dependencies = [
 name = "juan-compiler"
 version = "0.1.0"
 dependencies = [
+ "index_vec",
  "juan-ast",
  "juan-bytecode",
  "juan-diagnostics",
@@ -97,6 +108,14 @@ dependencies = [
  "ariadne",
  "juan-span",
  "thiserror",
+]
+
+[[package]]
+name = "juan-ir"
+version = "0.1.0"
+dependencies = [
+ "juan-span",
+ "juan-types",
 ]
 
 [[package]]
@@ -139,6 +158,7 @@ dependencies = [
 name = "juan-sema"
 version = "0.1.0"
 dependencies = [
+ "index_vec",
  "juan-ast",
  "juan-diagnostics",
  "juan-lexer",
@@ -156,6 +176,7 @@ version = "0.1.0"
 name = "juan-types"
 version = "0.1.0"
 dependencies = [
+ "index_vec",
  "serde",
  "thiserror",
 ]
@@ -164,6 +185,7 @@ dependencies = [
 name = "juan-vm"
 version = "0.1.0"
 dependencies = [
+ "index_vec",
  "juan-bytecode",
  "juan-sema",
  "juan-types",
@@ -174,9 +196,9 @@ dependencies = [
 
 [[package]]
 name = "la-arena"
-version = "0.3.1"
+version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3752f229dcc5a481d60f385fa479ff46818033d881d2d801aa27dffcfb5e8306"
+checksum = "f6dc07250bbae5abccb6cf4d2ebd5d110f33eec7e3aa63e4d073ab83edd72b53"
 
 [[package]]
 name = "memchr"

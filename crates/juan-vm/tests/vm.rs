@@ -1,5 +1,5 @@
 use juan_bytecode::{Chunk, CompiledFunction, CompiledModule, Instruction::*, JumpKind, Opcode};
-use juan_types::{FunctionSignature, IntType, TypeId, TypeKind};
+use juan_types::{FunctionId, FunctionSignature, IntType, TypeId, TypeKind};
 use juan_vm::{VM, error::VMError, value::Value};
 
 fn function(name: &str, local_count: u32, emit: impl FnOnce(&mut Chunk)) -> CompiledFunction {
@@ -11,7 +11,7 @@ fn function(name: &str, local_count: u32, emit: impl FnOnce(&mut Chunk)) -> Comp
         chunk,
         signature: FunctionSignature {
             parameter_types: vec![],
-            return_type: TypeId(0),
+            return_type: TypeId::new(0),
         },
     }
 }
@@ -24,15 +24,15 @@ fn constant(value: i32) -> CompiledFunction {
 }
 
 fn module(name: &str, functions: Vec<CompiledFunction>) -> CompiledModule {
+    let functions: index_vec::IndexVec<FunctionId, _> = functions.into_iter().collect();
     let lookup = functions
-        .iter()
-        .enumerate()
-        .map(|(id, f)| (f.name.clone(), id as u32))
+        .iter_enumerated()
+        .map(|(id, f)| (f.name.clone(), id))
         .collect();
     CompiledModule {
         name: name.into(),
         functions,
-        types: vec![TypeKind::Int(IntType::I32)],
+        types: index_vec::index_vec![TypeKind::Int(IntType::I32)],
         lookup,
     }
 }
@@ -62,6 +62,24 @@ fn last_dot_separates_the_function_from_its_module() {
 }
 
 #[test]
+fn nested_calls_resolve_function_ids_in_the_callers_module() {
+    let mut vm = VM::new();
+    for (name, value) in [("first", 11), ("second", 22)] {
+        let entry = function("entry", 0, |c| {
+            c.emit(Call {
+                function: 1,
+                arguments: 0,
+            });
+            c.emit(Return {});
+        });
+        vm.load(module(name, vec![entry, constant(value)])).unwrap();
+    }
+
+    assert_eq!(vm.call("second.entry".into()).unwrap(), Value::I32(22));
+    assert_eq!(vm.call("first.entry".into()).unwrap(), Value::I32(11));
+}
+
+#[test]
 fn lookup_errors_identify_the_missing_path_component() {
     let mut vm = VM::new();
     vm.load(module("math", vec![])).unwrap();
@@ -76,7 +94,7 @@ fn lookup_errors_identify_the_missing_path_component() {
 #[test]
 fn stale_lookup_entry_returns_an_error() {
     let mut m = module("math", vec![]);
-    m.lookup.insert("old".into(), 42);
+    m.lookup.insert("old".into(), FunctionId::new(42));
     let mut vm = VM::new();
     vm.load(m).unwrap();
     assert!(matches!(vm.call("math.old".into()),
@@ -112,7 +130,7 @@ fn a_trap_inside_a_call_does_not_poison_the_next_call() {
 #[test]
 fn entry_point_requires_zero_parameters() {
     let mut main = constant(42);
-    main.signature.parameter_types = vec![TypeId(0)];
+    main.signature.parameter_types = vec![TypeId::new(0)];
     main.local_count = 1;
     let mut vm = VM::new();
     vm.load(module("test", vec![main])).unwrap();
@@ -142,7 +160,7 @@ fn nested_calls_reject_too_few_or_too_many_arguments() {
             c.emit(LoadLocal { slot: 0 });
             c.emit(Return {});
         });
-        identity.signature.parameter_types = vec![TypeId(0)];
+        identity.signature.parameter_types = vec![TypeId::new(0)];
         let mut vm = VM::new();
         vm.load(module("test", vec![main, identity])).unwrap();
         let result = vm.call("test.main".into());
@@ -368,7 +386,9 @@ fn calls_reject_missing_arguments_and_invalid_function_ids() {
         })
     };
     assert!(matches!(call(0, 1), Err(VMError::StackUnderflow)));
-    assert!(matches!(call(42, 0), Err(VMError::InvalidFunctionId(42))));
+    assert!(
+        matches!(call(42, 0), Err(VMError::InvalidFunctionId(id)) if id == FunctionId::new(42))
+    );
 }
 
 #[test]

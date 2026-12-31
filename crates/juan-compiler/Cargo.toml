@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 thiserror.workspace = true
+index_vec.workspace = true
 juan-bytecode.workspace = true
 juan-ast.workspace = true
 juan-diagnostics.workspace = true

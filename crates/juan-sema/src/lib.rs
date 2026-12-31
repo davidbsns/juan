@@ -1,8 +1,9 @@
 use std::collections::HashMap;
 
+use index_vec::IndexVec;
 use juan_ast::{ExprId, ParsedModule};
 use juan_span::Span;
-use juan_types::{FunctionSignature, TypeId, TypeTable};
+use juan_types::{FunctionId, FunctionSignature, LocalId, TypeId, TypeTable};
 
 pub mod analyzer;
 mod context;
@@ -12,7 +13,7 @@ mod type_resolver;
 
 pub struct SemanticModule<'a> {
     pub ast: &'a ParsedModule,
-    pub functions: Vec<SemanticFunction>,
+    pub functions: IndexVec<FunctionId, SemanticFunction>,
     pub lookup: HashMap<String, FunctionId>,
     pub types: TypeTable,
 }
@@ -27,7 +28,7 @@ pub struct SemanticFunction {
     pub expr_types: HashMap<ExprId, TypeId>,
     pub signature: FunctionSignature,
     pub bindings: HashMap<ExprId, Binding>,
-    pub locals: Vec<LocalInfo>,
+    pub locals: IndexVec<LocalId, LocalInfo>,
     pub declarations: HashMap<Span, LocalId>,
 }
 
@@ -36,16 +37,10 @@ pub enum Binding {
     Function(FunctionId),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct FunctionId(pub u32);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct LocalId(pub u32);
-
 impl<'a> SemanticModule<'a> {
     pub fn new(
         ast: &'a ParsedModule,
-        functions: Vec<SemanticFunction>,
+        functions: IndexVec<FunctionId, SemanticFunction>,
         lookup: HashMap<String, FunctionId>,
         types: TypeTable,
     ) -> Self {

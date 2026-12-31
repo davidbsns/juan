@@ -4,7 +4,7 @@ use juan_bytecode::{
     JumpKind, Opcode,
     error::{DecodeError, InstructionError},
 };
-use juan_types::{FunctionSignature, TypeId, TypeKind};
+use juan_types::{FunctionId, FunctionSignature, TypeId, TypeKind};
 
 // Version 1 wire order. Keep independent of the generated opcode discriminants.
 const INSTRUCTIONS: [Instruction; 24] = [
@@ -242,7 +242,7 @@ fn module(names: &[&str]) -> CompiledModule {
                 name: (*name).into(),
                 signature: FunctionSignature {
                     parameter_types: vec![],
-                    return_type: TypeId(0),
+                    return_type: TypeId::new(0),
                 },
                 local_count: 0,
                 chunk,
@@ -252,7 +252,7 @@ fn module(names: &[&str]) -> CompiledModule {
     CompiledModule {
         name: "m".into(),
         functions,
-        types: vec![TypeKind::Unit],
+        types: index_vec::index_vec![TypeKind::Unit],
         lookup: Default::default(),
     }
 }
@@ -270,13 +270,13 @@ fn version_two_header_precedes_the_postcard_payload() {
 fn stale_lookup_is_omitted_and_rebuilt_in_declaration_order() {
     let mut original = module(&["z", "a"]);
     let bytes = original.to_bytes().unwrap();
-    original.lookup.insert("removed".into(), 0);
-    original.lookup.insert("a".into(), 37);
+    original.lookup.insert("removed".into(), FunctionId::new(0));
+    original.lookup.insert("a".into(), FunctionId::new(37));
     assert_eq!(original.to_bytes().unwrap(), bytes);
     let decoded = CompiledModule::from_bytes(&bytes).unwrap();
     assert_eq!(decoded.lookup.len(), 2);
-    assert_eq!(decoded.lookup["z"], 0);
-    assert_eq!(decoded.lookup["a"], 1);
+    assert_eq!(decoded.lookup["z"], FunctionId::new(0));
+    assert_eq!(decoded.lookup["a"], FunctionId::new(1));
 }
 
 #[test]
@@ -330,9 +330,9 @@ fn malformed_payloads_are_distinct_from_header_errors() {
 #[test]
 fn decoded_signatures_reject_unknown_type_ids() {
     let mut m = module(&["f"]);
-    m.functions[0].signature.return_type = TypeId(1);
+    m.functions[0].signature.return_type = TypeId::new(1);
     assert!(matches!(
         CompiledModule::from_bytes(&m.to_bytes().unwrap()),
-        Err(DecodeError::InvalidTypeId(1))
+        Err(DecodeError::InvalidTypeId(id)) if id == TypeId::new(1)
     ));
 }

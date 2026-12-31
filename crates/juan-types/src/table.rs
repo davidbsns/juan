@@ -1,10 +1,12 @@
 use std::collections::HashMap;
 
+use index_vec::IndexVec;
+
 use crate::{TypeId, TypeKind};
 
 #[derive(Debug, Clone, Default)]
 pub struct TypeTable {
-    types: Vec<TypeKind>,
+    types: IndexVec<TypeId, TypeKind>,
     interned: HashMap<TypeKind, TypeId>,
 }
 
@@ -18,19 +20,17 @@ impl TypeTable {
             return id;
         }
 
-        let id = TypeId(self.types.len() as u32);
-
-        self.types.push(kind);
+        let id = self.types.push(kind);
         self.interned.insert(kind, id);
 
         id
     }
 
-    pub fn into_kinds(self) -> Vec<TypeKind> {
+    pub fn into_kinds(self) -> IndexVec<TypeId, TypeKind> {
         self.types
     }
 
     pub fn get(&self, id: TypeId) -> &TypeKind {
-        &self.types[id.0 as usize]
+        &self.types[id]
     }
 }

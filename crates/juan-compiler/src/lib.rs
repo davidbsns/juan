@@ -1,3 +1,4 @@
+use index_vec::IndexVec;
 use juan_bytecode::{CompiledFunction, CompiledModule, Instruction};
 use juan_diagnostics::error::SpannedError;
 use juan_sema::SemanticModule;
@@ -52,7 +53,7 @@ impl Compiler {
     pub fn compile(&self, module: SemanticModule<'_>, src: &str) -> CompileResult<CompiledModule> {
         Self::validate_types(&module)?;
         let module_name = module.ast.decl.path_span.text(src);
-        let mut functions = vec![];
+        let mut functions = IndexVec::new();
 
         for (decl, func) in module.ast.functions.iter().zip(module.functions) {
             let mut function_compiler = FunctionCompiler::new(&module.ast.tree, &func);
@@ -70,16 +71,10 @@ impl Compiler {
             });
         }
 
-        let lookup = module
-            .lookup
-            .into_iter()
-            .map(|(name, id)| (name, id.0))
-            .collect();
-
         Ok(CompiledModule {
             name: module_name.to_string(),
             functions,
-            lookup,
+            lookup: module.lookup,
             types: module.types.into_kinds(),
         })
     }

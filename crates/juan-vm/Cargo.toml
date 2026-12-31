@@ -11,6 +11,7 @@ rust-version.workspace = true
 [dependencies]
 thiserror.workspace = true
 num_enum.workspace = true
+index_vec.workspace = true
 juan-bytecode.workspace = true
 juan-sema.workspace = true
 juan-types.workspace = true

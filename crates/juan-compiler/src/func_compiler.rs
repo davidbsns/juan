@@ -65,7 +65,8 @@ impl<'a> FunctionCompiler<'a> {
 
                             let local = self.function.declarations[name];
 
-                            self.chunk.emit(Instruction::StoreLocal { slot: local.0 });
+                            self.chunk
+                                .emit(Instruction::StoreLocal { slot: local.raw() });
                         }
                     }
                 }
@@ -106,7 +107,8 @@ impl<'a> FunctionCompiler<'a> {
                     unreachable!("expected local binding");
                 };
 
-                self.chunk.emit(Instruction::LoadLocal { slot: local.0 });
+                self.chunk
+                    .emit(Instruction::LoadLocal { slot: local.raw() });
             }
 
             // TODO: this currently only works for same-module calls
@@ -120,7 +122,7 @@ impl<'a> FunctionCompiler<'a> {
                 }
 
                 self.chunk.emit(Instruction::Call {
-                    function: func_id.0,
+                    function: func_id.raw(),
                     arguments: args.len() as u32,
                 });
             }

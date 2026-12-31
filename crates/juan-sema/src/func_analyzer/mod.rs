@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use index_vec::IndexVec;
 use juan_ast::{Expr, ExprId, FunctionDecl, Literal, Op, ParamDecl, Stmt, UnaryOp};
 use juan_diagnostics::error::SpannedError;
 use juan_span::Span;
@@ -19,7 +20,7 @@ pub(crate) struct FunctionAnalyzer<'a> {
     scopes: Vec<HashMap<&'a str, LocalId>>,
     expr_types: HashMap<ExprId, TypeId>,
     bindings: HashMap<ExprId, Binding>,
-    locals: Vec<LocalInfo>,
+    locals: IndexVec<LocalId, LocalInfo>,
     declarations: HashMap<Span, LocalId>,
 }
 
@@ -31,7 +32,7 @@ impl<'a> FunctionAnalyzer<'a> {
             scopes: vec![HashMap::new()],
             expr_types: HashMap::new(),
             bindings: HashMap::new(),
-            locals: Vec::new(),
+            locals: IndexVec::new(),
             declarations: HashMap::new(),
         }
     }
@@ -220,7 +221,7 @@ impl<'a> FunctionAnalyzer<'a> {
 
                 self.bindings.insert(id, binding);
 
-                self.locals[local.0 as usize].type_id
+                self.locals[local].type_id
             }
 
             Expr::Call { callee, args } => {
@@ -242,7 +243,7 @@ impl<'a> FunctionAnalyzer<'a> {
                     });
                 };
 
-                let func = self.ctx.signatures.get(func_id.0 as usize);
+                let func = self.ctx.signatures.get(*func_id);
 
                 let Some(func) = func else {
                     return Err(SpannedError {
@@ -293,13 +294,13 @@ impl<'a> FunctionAnalyzer<'a> {
             Expr::Identifier => {
                 let name = node.span.text(self.ctx.src);
                 let local = self.scopes.iter().rev().find_map(|scope| scope.get(name))?;
-                self.locals[local.0 as usize].type_id
+                self.locals[*local].type_id
             }
 
             Expr::Call { callee, .. } => {
                 let name = self.ctx.ast[*callee].span.text(self.ctx.src);
                 let function = self.ctx.functions.get(name)?;
-                self.ctx.signatures[function.0 as usize].return_type
+                self.ctx.signatures[*function].return_type
             }
 
             Expr::UnaryOp {
@@ -381,15 +382,13 @@ impl<'a> FunctionAnalyzer<'a> {
             });
         }
 
-        let id = LocalId(self.locals.len() as u32);
-
-        self.declarations.insert(name, id);
-
-        self.locals.push(LocalInfo {
+        let id = self.locals.push(LocalInfo {
             name,
             type_span,
             type_id,
         });
+
+        self.declarations.insert(name, id);
         scope.insert(ident, id);
 
         Ok(id)

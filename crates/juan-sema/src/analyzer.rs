@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use index_vec::IndexVec;
 use juan_ast::{FunctionDecl, ParsedModule};
 use juan_diagnostics::error::SpannedError;
 use juan_types::{FunctionSignature, PrimitiveTypes, TypeTable};
@@ -21,7 +22,7 @@ pub struct Analyzer<'a> {
     resolver: TypeResolver,
 
     functions: HashMap<&'a str, FunctionId>,
-    signatures: Vec<FunctionSignature>,
+    signatures: IndexVec<FunctionId, FunctionSignature>,
 }
 
 impl<'a> Analyzer<'a> {
@@ -39,7 +40,7 @@ impl<'a> Analyzer<'a> {
             resolver,
 
             functions: HashMap::new(),
-            signatures: Vec::new(),
+            signatures: IndexVec::new(),
         }
     }
 
@@ -62,8 +63,8 @@ impl<'a> Analyzer<'a> {
         })
     }
 
-    fn analyze_functions(&self) -> SemaResult<Vec<SemanticFunction>> {
-        let mut functions = Vec::with_capacity(self.module.functions.len());
+    fn analyze_functions(&self) -> SemaResult<IndexVec<FunctionId, SemanticFunction>> {
+        let mut functions = IndexVec::with_capacity(self.module.functions.len());
 
         let ctx = AnalysisContext {
             ast: &self.module.tree,
@@ -96,12 +97,10 @@ impl<'a> Analyzer<'a> {
                 });
             }
 
-            self.functions
-                .insert(name, FunctionId(self.signatures.len() as u32));
-
             let signature = self.resolve_signature(function)?;
 
-            self.signatures.push(signature);
+            let id = self.signatures.push(signature);
+            self.functions.insert(name, id);
         }
 
         Ok(())

@@ -4,7 +4,7 @@ use juan_compiler::Compiler;
 use juan_lexer::Lexer;
 use juan_parser::Parser;
 use juan_sema::analyzer::Analyzer;
-use juan_types::{IntType, TypeKind};
+use juan_types::{FunctionId, IntType, TypeKind};
 
 #[track_caller]
 fn parse(src: &str) -> ParsedModule {
@@ -55,8 +55,8 @@ fn function_ids_follow_declaration_order_and_reset_between_modules() {
         assert_eq!(module.name, name);
         assert_eq!(module.lookup.len(), 2);
         for (index, name) in ["z", "a"].into_iter().enumerate() {
-            assert_eq!(module.lookup[name] as usize, index);
-            assert_eq!(module.functions[index].name, name);
+            assert_eq!(module.lookup[name], FunctionId::new(index));
+            assert_eq!(module.functions[module.lookup[name]].name, name);
         }
     }
 }
@@ -65,7 +65,7 @@ fn function_ids_follow_declaration_order_and_reset_between_modules() {
 fn signatures_resolve_parameter_order_and_implicit_unit() {
     let module = compile("module m\nfn f(a: bool, b: i32): i32 => b\nfn g() {}");
     let f = &module.functions[0];
-    let kind = |id: &juan_types::TypeId| module.types[id.0 as usize];
+    let kind = |id: &juan_types::TypeId| module.types[*id];
     assert!(
         f.signature
             .parameter_types

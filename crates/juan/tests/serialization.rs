@@ -2,7 +2,7 @@ use std::sync::LazyLock;
 
 use juan_bytecode::{CompiledModule, error::DecodeError};
 use juan_lang::{VM, Value, compile};
-use juan_types::{IntType, TypeKind};
+use juan_types::{FunctionId, IntType, TypeKind};
 
 const SOURCE: &str = "module example
     fn main(): i32 => choose(3, false)
@@ -38,8 +38,8 @@ fn decoded_functions_keep_their_order_names_slots_and_instructions() {
 #[test]
 fn decoded_signatures_preserve_parameter_order_and_return_types() {
     let module = CompiledModule::from_bytes(&EXAMPLE).unwrap();
-    let signature = &module.functions[module.lookup["choose"] as usize].signature;
-    let kind = |id: &juan_types::TypeId| module.types[id.0 as usize];
+    let signature = &module.functions[module.lookup["choose"]].signature;
+    let kind = |id: &juan_types::TypeId| module.types[*id];
     assert!(
         signature
             .parameter_types
@@ -48,10 +48,10 @@ fn decoded_signatures_preserve_parameter_order_and_return_types() {
             .eq([TypeKind::Int(IntType::I32), TypeKind::Bool])
     );
     assert_eq!(kind(&signature.return_type), TypeKind::Int(IntType::I32));
-    let flag = &module.functions[module.lookup["flag"] as usize].signature;
+    let flag = &module.functions[module.lookup["flag"]].signature;
     assert!(flag.parameter_types.is_empty());
     assert_eq!(kind(&flag.return_type), TypeKind::Bool);
-    let empty = &module.functions[module.lookup["empty"] as usize].signature;
+    let empty = &module.functions[module.lookup["empty"]].signature;
     assert_eq!(kind(&empty.return_type), TypeKind::Unit);
 }
 
@@ -136,7 +136,7 @@ fn empty_module_round_trips_without_inventing_an_entry_point() {
 #[test]
 fn function_zero_remains_callable_after_decoding() {
     let module = round_trip("module test\nfn only(): i32 => 0");
-    assert_eq!(module.lookup.get("only"), Some(&0));
+    assert_eq!(module.lookup.get("only"), Some(&FunctionId::new(0)));
     let mut vm = VM::new();
     vm.load(module).unwrap();
     assert_eq!(vm.call("test.only".into()).unwrap(), Value::I32(0));

@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
-use juan_types::{FunctionSignature, TypeKind};
+use index_vec::IndexVec;
+use juan_types::{FunctionId, FunctionSignature, TypeId, TypeKind};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -19,11 +20,11 @@ pub struct CompiledFunction {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct CompiledModule {
     pub name: String,
-    pub functions: Vec<CompiledFunction>,
-    pub types: Vec<TypeKind>,
+    pub functions: IndexVec<FunctionId, CompiledFunction>,
+    pub types: IndexVec<TypeId, TypeKind>,
 
     #[serde(skip)]
-    pub lookup: HashMap<String, u32>,
+    pub lookup: HashMap<String, FunctionId>,
 }
 
 const MAGIC: &[u8; 4] = b"JUAN";
@@ -58,15 +59,15 @@ impl CompiledModule {
 
         let mut module: Self = postcard::from_bytes(payload)?;
 
-        for (id, func) in module.functions.iter().enumerate() {
+        for (id, func) in module.functions.iter_enumerated() {
             let sig = &func.signature;
             for ty in sig.parameter_types.iter().chain([&sig.return_type]) {
-                if ty.0 as usize >= module.types.len() {
-                    return Err(DecodeError::InvalidTypeId(ty.0));
+                if module.types.get(*ty).is_none() {
+                    return Err(DecodeError::InvalidTypeId(*ty));
                 }
             }
 
-            module.lookup.insert(func.name.clone(), id as u32);
+            module.lookup.insert(func.name.clone(), id);
         }
 
         Ok(module)
