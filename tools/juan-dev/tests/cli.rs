@@ -44,6 +44,15 @@ fn tokens_show_ranges_kinds_and_escaped_text() {
 #[test]
 fn ast_shows_named_expressions() {
     let tree = dev(&["ast", SAMPLE], true);
+    let start = include_str!("example.juan").find("((0))").unwrap();
+    for (offset, role, kind) in [
+        (0, "body", "Group"),
+        (1, "inner", "Group"),
+        (2, "inner", "Literal Int(0)"),
+    ] {
+        let span = (start + offset)..(start + 5 - offset);
+        assert!(tree.contains(&format!("{role} {span:?} {kind}")), "{tree}");
+    }
     for part in [
         "Module demo",
         "Function main",

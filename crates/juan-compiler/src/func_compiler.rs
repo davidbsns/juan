@@ -126,6 +126,8 @@ impl<'a> FunctionCompiler<'a> {
                     arguments: args.len() as u32,
                 });
             }
+
+            Expr::Group { inner } => self.compile_expr(*inner),
         }
     }
 

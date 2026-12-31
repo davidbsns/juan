@@ -273,6 +273,8 @@ impl<'a> FunctionAnalyzer<'a> {
 
                 func.return_type
             }
+
+            Expr::Group { inner } => self.analyze_expr(*inner, context)?,
         };
 
         if let ExprContext::Expected(expected) = context {

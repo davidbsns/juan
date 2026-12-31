@@ -37,6 +37,9 @@ pub enum Expr {
         then_branch: ExprId,
         else_branch: Option<ExprId>,
     },
+    Group {
+        inner: ExprId,
+    },
 }
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]

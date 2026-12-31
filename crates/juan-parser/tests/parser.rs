@@ -127,14 +127,20 @@ fn operators_of_equal_precedence_group_to_the_left() {
 
 #[test]
 fn grouping_can_override_associativity_and_nest_comparisons() {
-    for (expr, outer, inner) in [
-        ("a-(b-c)", BinaryOp::Sub, BinaryOp::Sub),
-        ("a == (b < c)", BinaryOp::Eq, BinaryOp::Lt),
+    for (expr, outer, grouped, inner_op) in [
+        ("a-(b-c)", BinaryOp::Sub, "(b-c)", BinaryOp::Sub),
+        ("a == (b < c)", BinaryOp::Eq, "(b < c)", BinaryOp::Lt),
     ] {
         let src = format!("module m\nfn f() => {expr}");
         let (tree, root) = body(&src);
         let (_, right) = binary(&tree, root, outer);
-        binary(&tree, right, inner);
+        let Expr::Group { inner } = tree[right].expr else {
+            panic!("expected a group, got {:?}", tree[right]);
+        };
+        assert_eq!(tree[root].span.text(&src), expr);
+        assert_eq!(tree[right].span.text(&src), grouped);
+        assert_eq!(tree[inner].span.text(&src), &grouped[1..grouped.len() - 1]);
+        binary(&tree, inner, inner_op);
     }
 }
 

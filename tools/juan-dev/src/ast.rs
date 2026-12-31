@@ -27,6 +27,10 @@ fn expression(tree: &SyntaxTree, input: &str, id: ExprId, depth: usize, role: &s
     match &node.expr {
         Expr::Identifier => println!("Identifier {}", node.span.text(input)),
         Expr::Literal(value) => println!("Literal {value:?}"),
+        Expr::Group { inner } => {
+            println!("Group");
+            child("inner", *inner);
+        }
         Expr::BinaryOp { op, left, right } => {
             println!("Binary {op:?}");
             child("left", *left);
