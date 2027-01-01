@@ -64,7 +64,7 @@ impl<'a> FunctionCompiler<'a> {
                         Stmt::VariableDecl { name, value, .. } => {
                             self.compile_expr(*value);
 
-                            let local = self.function.declarations[name];
+                            let local = self.function.declarations[&name.span];
 
                             self.chunk
                                 .emit(Instruction::StoreLocal { slot: local.raw() });
@@ -103,7 +103,7 @@ impl<'a> FunctionCompiler<'a> {
                 self.chunk.patch_jump(end_jump);
             }
 
-            Expr::Identifier => {
+            Expr::Identifier(_) => {
                 let Binding::Local(local) = &self.function.bindings[&id] else {
                     unreachable!("expected local binding");
                 };

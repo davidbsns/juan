@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use index_vec::IndexVec;
 use juan_ast::{BinaryOp, Expr, ExprId, FunctionDecl, Literal, ParamDecl, Stmt, UnaryOp};
 use juan_diagnostics::error::SpannedError;
-use juan_span::Span;
+use juan_span::{Ident, Span, Symbol};
 use juan_types::FunctionSignature;
 
 use crate::{
@@ -26,7 +26,7 @@ pub(crate) struct FunctionAnalyzer<'a> {
     ctx: &'a AnalysisContext<'a>,
     inference: InferenceContext<'a>,
 
-    scopes: Vec<HashMap<&'a str, LocalId>>,
+    scopes: Vec<HashMap<Symbol, LocalId>>,
     expr_types: HashMap<ExprId, InferType>,
     bindings: HashMap<ExprId, Binding>,
     locals: IndexVec<LocalId, InferLocal>,
@@ -72,7 +72,7 @@ impl<'a> FunctionAnalyzer<'a> {
 
             self.declare_local(
                 param.name,
-                Some(param.ty.name),
+                Some(param.ty.name.span),
                 ty,
                 SemaError::DuplicateParameterName,
             )?;
@@ -139,13 +139,12 @@ impl<'a> FunctionAnalyzer<'a> {
                         } => {
                             let (ty, type_span) = match var_type {
                                 Some(ty) => {
-                                    let expected = InferType::Known(
-                                        self.ctx.resolver.resolve_type(ty, self.ctx.src)?,
-                                    );
+                                    let expected =
+                                        InferType::Known(self.ctx.resolver.resolve_type(ty)?);
 
                                     (
                                         self.analyze_expr(*value, ExprContext::Expected(expected))?,
-                                        Some(ty.name),
+                                        Some(ty.name.span),
                                     )
                                 }
 
@@ -212,42 +211,42 @@ impl<'a> FunctionAnalyzer<'a> {
                 }
             }
 
-            Expr::Identifier => {
-                let ident_name = node.span.text(self.ctx.src);
-
+            Expr::Identifier(symbol) => {
                 let local = self
                     .scopes
                     .iter()
                     .rev()
-                    .find_map(|scope| scope.get(ident_name))
+                    .find_map(|scope| scope.get(symbol))
                     .copied()
                     .ok_or_else(|| SpannedError {
-                        kind: SemaError::UndefinedVariable(ident_name.to_string()),
+                        kind: SemaError::UndefinedVariable(
+                            self.ctx.interner.resolve(*symbol).to_owned(),
+                        ),
                         span: node.span,
                     })?;
 
-                let binding = Binding::Local(local);
-
-                self.bindings.insert(id, binding);
+                self.bindings.insert(id, Binding::Local(local));
 
                 self.locals[local].ty
             }
 
             Expr::Call { callee, args } => {
                 let node = &self.ctx.ast[self.ctx.ast.ungroup(*callee)];
-                if !matches!(node.expr, Expr::Identifier) {
+
+                let Expr::Identifier(symbol) = &node.expr else {
                     return Err(SpannedError {
                         kind: SemaError::InvalidCallee,
                         span: node.span,
                     });
-                }
+                };
 
-                let func_name = node.span.text(self.ctx.src);
-                let func_id = self.ctx.functions.get(func_name);
+                let func_id = self.ctx.functions.get(symbol);
 
                 let Some(func_id) = func_id else {
                     return Err(SpannedError {
-                        kind: SemaError::UnknownFunction(func_name.to_owned()),
+                        kind: SemaError::UnknownFunction(
+                            self.ctx.interner.resolve(*symbol).to_owned(),
+                        ),
                         span: node.span,
                     });
                 };
@@ -256,7 +255,9 @@ impl<'a> FunctionAnalyzer<'a> {
 
                 let Some(func) = func else {
                     return Err(SpannedError {
-                        kind: SemaError::UnknownFunction(func_name.to_owned()),
+                        kind: SemaError::UnknownFunction(
+                            self.ctx.interner.resolve(*symbol).to_owned(),
+                        ),
                         span: node.span,
                     });
                 };
@@ -264,7 +265,7 @@ impl<'a> FunctionAnalyzer<'a> {
                 if args.len() != func.parameter_types.len() {
                     return Err(SpannedError {
                         kind: SemaError::ArgumentCountMismatch {
-                            name: func_name.to_owned(),
+                            name: self.ctx.interner.resolve(*symbol).to_owned(),
                             expected: func.parameter_types.len() as u32,
                             actual: args.len() as u32,
                         },
@@ -292,42 +293,6 @@ impl<'a> FunctionAnalyzer<'a> {
         Ok(ty)
     }
 
-    /*fn integer_literal(
-        &self,
-        value: u128,
-        sign: Sign,
-        context: ExprContext,
-        span: Span,
-    ) -> SemaResult<TypeId> {
-        let id = self
-            .expected_integer(context)
-            .unwrap_or(self.ctx.primitives.i32);
-
-        let kind = *self.ctx.types.get(id);
-        let TypeKind::Int(int) = kind else {
-            unreachable!()
-        };
-
-        if sign == Sign::Negative && !kind.is_signed_integer() {
-            return Err(SpannedError {
-                kind: SemaError::InvalidUnaryOperator {
-                    op: UnaryOp::Neg,
-                    ty: kind,
-                },
-                span,
-            });
-        }
-
-        if !int.fits_literal(value, sign) {
-            return Err(SpannedError {
-                kind: SemaError::IntegerOutOfRange { ty: kind },
-                span,
-            });
-        }
-
-        Ok(id)
-    }*/
-
     fn analyze_literal(&mut self, literal: &Literal) -> InferType {
         match literal {
             Literal::Int(_) => self.inference.fresh_integer(),
@@ -337,29 +302,28 @@ impl<'a> FunctionAnalyzer<'a> {
 
     fn declare_local(
         &mut self,
-        name: Span,
+        name: Ident,
         type_span: Option<Span>,
         ty: InferType,
         duplicate: fn(String) -> SemaError,
     ) -> SemaResult<LocalId> {
-        let ident = name.text(self.ctx.src);
         let scope = self.scopes.last_mut().unwrap();
 
-        if scope.contains_key(ident) {
+        if scope.contains_key(&name.symbol) {
             return Err(SpannedError {
-                kind: duplicate(ident.to_owned()),
-                span: name,
+                kind: duplicate(self.ctx.interner.resolve(name.symbol).to_owned()),
+                span: name.span,
             });
         }
 
         let id = self.locals.push(InferLocal {
-            name,
+            name: name.span,
             type_span,
             ty,
         });
 
-        self.declarations.insert(name, id);
-        scope.insert(ident, id);
+        self.declarations.insert(name.span, id);
+        scope.insert(name.symbol, id);
 
         Ok(id)
     }

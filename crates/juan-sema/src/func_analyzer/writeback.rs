@@ -88,7 +88,7 @@ impl FunctionAnalyzer<'_> {
                 }
             }
 
-            Expr::Identifier => {}
+            Expr::Identifier(_) => {}
 
             Expr::BinaryOp { op, left, right } => {
                 let lhs = self.writeback_expr(*left, resolved)?;

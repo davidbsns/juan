@@ -2,10 +2,12 @@ use juan_ast::{BinaryOp, Expr, ExprId, Literal, ParsedModule, Stmt, SyntaxTree, 
 use juan_diagnostics::error::SpannedError;
 use juan_lexer::{Lexer, error::LexerError, tokens::TokenKind};
 use juan_parser::{Parser, error::ParserError};
+use juan_span::Interner;
 
 fn parse(src: &str) -> Result<ParsedModule, SpannedError<ParserError>> {
     let mut lexer = Lexer::new(src);
-    Parser::new(&mut lexer)?.parse()
+    let mut interner = Interner::new();
+    Parser::new(&mut lexer, &mut interner)?.parse()
 }
 
 #[track_caller]
@@ -28,7 +30,7 @@ fn binary(tree: &SyntaxTree, id: ExprId, expected: BinaryOp) -> (ExprId, ExprId)
 fn module_path_excludes_leading_whitespace_and_trailing_newlines() {
     for src in ["module game.ui.menu", "\r\n  module game.ui.menu  \r\n\n"] {
         let module = parse(src).unwrap();
-        assert_eq!(module.decl.path_span.text(src), "game.ui.menu");
+        assert_eq!(module.decl.path.span.text(src), "game.ui.menu");
         assert!(module.functions.is_empty());
         assert!(module.tree.is_empty());
     }
@@ -41,23 +43,29 @@ fn declarations_keep_source_order_and_exact_signature_spans() {
     let [pick, empty] = module.functions.as_slice() else {
         panic!("expected two functions")
     };
-    assert_eq!(pick.name.text(src), "pick");
+    assert_eq!(pick.name.span.text(src), "pick");
     assert_eq!(
         pick.span.text(src),
         "fn pick(\n x: i32,\n ok: bool,\n): i32 => x"
     );
-    assert_eq!(pick.return_type.as_ref().unwrap().name.text(src), "i32");
+    assert_eq!(
+        pick.return_type.as_ref().unwrap().name.span.text(src),
+        "i32"
+    );
     assert_eq!(pick.params.len(), 2);
     for (param, (name, ty, text)) in pick
         .params
         .iter()
         .zip([("x", "i32", "x: i32"), ("ok", "bool", "ok: bool")])
     {
-        assert_eq!(param.name.text(src), name);
-        assert_eq!(param.ty.name.text(src), ty);
+        assert_eq!(param.name.span.text(src), name);
+        assert_eq!(param.ty.name.span.text(src), ty);
         assert_eq!(param.span.text(src), text);
     }
-    assert_eq!(module.tree[pick.body].expr, Expr::Identifier);
+    assert_eq!(
+        module.tree[pick.body].expr,
+        Expr::Identifier(pick.params[0].name.symbol)
+    );
     assert_eq!(empty.span.text(src), "fn empty() {}");
     assert!(empty.params.is_empty());
     assert!(empty.return_type.is_none());
@@ -247,8 +255,8 @@ fn block_keeps_declarations_and_discarded_expressions_separate_from_tail() {
         panic!("unexpected statements: {statements:?}")
     };
     assert_eq!(span.text(src), "let x: i32 = 1 + 2");
-    assert_eq!(name.text(src), "x");
-    assert_eq!(var_type.as_ref().unwrap().name.text(src), "i32");
+    assert_eq!(name.span.text(src), "x");
+    assert_eq!(var_type.as_ref().unwrap().name.span.text(src), "i32");
     binary(&tree, *value, BinaryOp::Add);
     assert_eq!(tree[*discarded].span.text(src), "x");
     binary(&tree, tail, BinaryOp::Mul);
@@ -263,7 +271,7 @@ fn ungroup_preserves_the_original_callee_and_identifier_spans() {
     };
     let inner = tree.ungroup(callee);
     assert_eq!(tree.ungroup(inner), inner);
-    assert_eq!(tree[inner].expr, Expr::Identifier);
+    assert!(matches!(tree[inner].expr, Expr::Identifier(_)));
     assert_eq!(tree[inner].span.text(src), "identity");
     assert_eq!(tree[callee].span.text(src), "(((identity)))");
     assert_eq!(tree[root].span.text(src), "(((identity)))(42)");
@@ -287,7 +295,7 @@ fn inferred_declaration_preserves_multiline_initializer_without_a_type_span() {
     else {
         panic!("expected one unannotated declaration");
     };
-    assert_eq!(name.text(src), "x");
+    assert_eq!(name.span.text(src), "x");
     assert_eq!(span.text(src), "let x =\n (1 + 2)");
     assert_eq!(tree[*value].span.text(src), "(1 + 2)");
 }

@@ -4,19 +4,25 @@ use juan_compiler::Compiler;
 use juan_lexer::Lexer;
 use juan_parser::Parser;
 use juan_sema::analyzer::Analyzer;
+use juan_span::Interner;
 use juan_types::{FunctionId, IntType, TypeKind};
 
 #[track_caller]
-fn parse(src: &str) -> ParsedModule {
+fn parse(src: &str) -> (ParsedModule, Interner) {
     let mut lexer = Lexer::new(src);
-    Parser::new(&mut lexer).unwrap().parse().unwrap()
+    let mut interner = Interner::new();
+    let parsed = Parser::new(&mut lexer, &mut interner)
+        .unwrap()
+        .parse()
+        .unwrap();
+    (parsed, interner)
 }
 
 #[track_caller]
 fn compile(src: &str) -> CompiledModule {
-    let parsed = parse(src);
-    let module = Analyzer::new(&parsed, src).analyze().unwrap();
-    Compiler::new().compile(module, src).unwrap()
+    let (parsed, mut interner) = parse(src);
+    let module = Analyzer::new(&parsed, &mut interner).analyze().unwrap();
+    Compiler::new().compile(module, &interner).unwrap()
 }
 
 // Read only the operands expected by each test. Any extra bytes fail finish().
@@ -49,9 +55,9 @@ fn function_ids_follow_declaration_order_and_reset_between_modules() {
     let compiler = Compiler::new();
     for name in ["game.math", "other"] {
         let src = format!("module {name}\nfn z() {{}}\nfn a() {{}}");
-        let parsed = parse(&src);
-        let analyzed = Analyzer::new(&parsed, &src).analyze().unwrap();
-        let module = compiler.compile(analyzed, &src).unwrap();
+        let (parsed, mut interner) = parse(&src);
+        let analyzed = Analyzer::new(&parsed, &mut interner).analyze().unwrap();
+        let module = compiler.compile(analyzed, &interner).unwrap();
         assert_eq!(module.name, name);
         assert_eq!(module.lookup.len(), 2);
         for (index, name) in ["z", "a"].into_iter().enumerate() {

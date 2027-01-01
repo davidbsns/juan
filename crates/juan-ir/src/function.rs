@@ -1,0 +1,23 @@
+use index_vec::IndexVec;
+use juan_span::Span;
+use juan_types::LocalId;
+
+use crate::{
+    block::{BasicBlock, BlockId},
+    ty::MachineType,
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LocalDecl {
+    pub ty: MachineType,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Function {
+    pub name: String,
+    pub return_type: MachineType,
+    pub parameter_count: u32,
+    pub locals: IndexVec<LocalId, LocalDecl>,
+    pub blocks: IndexVec<BlockId, BasicBlock>,
+}

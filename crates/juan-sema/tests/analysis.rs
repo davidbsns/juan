@@ -2,19 +2,25 @@ use juan_ast::{Expr, ParsedModule, Stmt};
 use juan_lexer::Lexer;
 use juan_parser::Parser;
 use juan_sema::{Binding, SemanticModule, analyzer::Analyzer};
+use juan_span::Interner;
 use juan_types::{FunctionId, IntType, LocalId, TypeKind};
 
 #[track_caller]
-fn parse(src: &str) -> ParsedModule {
+fn parse(src: &str) -> (ParsedModule, Interner) {
     let mut lexer = Lexer::new(src);
-    Parser::new(&mut lexer).unwrap().parse().unwrap()
+    let mut interner = Interner::new();
+    let parsed = Parser::new(&mut lexer, &mut interner)
+        .unwrap()
+        .parse()
+        .unwrap();
+    (parsed, interner)
 }
 
 #[test]
 fn empty_module_has_no_functions_or_ids() {
     let src = "module empty";
-    let ast = parse(src);
-    let module = Analyzer::new(&ast, src).analyze().unwrap();
+    let (ast, mut interner) = parse(src);
+    let module = Analyzer::new(&ast, &mut interner).analyze().unwrap();
     assert!(module.functions.is_empty());
     assert!(module.lookup.is_empty());
 }
@@ -25,8 +31,8 @@ fn signatures_and_ids_follow_declaration_order() {
         fn z(flag: bool, x: i32): i32 => x
         fn a() {}
         fn ready(): bool => true";
-    let ast = parse(src);
-    let module = Analyzer::new(&ast, src).analyze().unwrap();
+    let (ast, mut interner) = parse(src);
+    let module = Analyzer::new(&ast, &mut interner).analyze().unwrap();
     let expected = [
         (
             "z",
@@ -39,7 +45,10 @@ fn signatures_and_ids_follow_declaration_order() {
     assert_eq!(module.lookup.len(), expected.len());
     assert_eq!(module.functions.len(), expected.len());
     for (i, (name, params, result)) in expected.into_iter().enumerate() {
-        assert_eq!(module.lookup[name], FunctionId::new(i));
+        assert_eq!(
+            module.lookup[&interner.get(name).unwrap()],
+            FunctionId::new(i)
+        );
         let signature = &module.functions[i].signature;
         assert!(
             signature
@@ -59,8 +68,8 @@ fn declarations_include_unused_parameters_and_locals() {
             let unused: i32 = 1
             let flag: bool = false
         }";
-    let ast = parse(src);
-    let module = Analyzer::new(&ast, src).analyze().unwrap();
+    let (ast, mut interner) = parse(src);
+    let module = Analyzer::new(&ast, &mut interner).analyze().unwrap();
     let decl = &ast.functions[0];
     let func = &module.functions[0];
     let Expr::Block { statements, .. } = &ast.tree[decl.body].expr else {
@@ -69,12 +78,12 @@ fn declarations_include_unused_parameters_and_locals() {
     let names = decl
         .params
         .iter()
-        .map(|p| p.name)
+        .map(|p| p.name.span)
         .chain(statements.iter().map(|stmt| {
             let Stmt::VariableDecl { name, .. } = stmt else {
                 panic!("expected a declaration");
             };
-            *name
+            name.span
         }));
     assert_eq!(func.locals.len(), 4);
     assert_eq!(func.declarations.len(), 4);
@@ -92,7 +101,7 @@ fn check_reads(module: &SemanticModule<'_>, src: &str, index: usize, expected: &
     let mut reads = Vec::new();
     for (&id, binding) in &func.bindings {
         let node = &module.ast.tree[id];
-        assert!(matches!(node.expr, Expr::Identifier));
+        assert!(matches!(node.expr, Expr::Identifier(_)));
         let Binding::Local(local) = binding else {
             panic!("unexpected function binding at {:?}", node.span);
         };
@@ -111,8 +120,8 @@ fn repeated_reads_share_a_local_and_ids_restart_per_function() {
     let src = "module m
         fn double(x: i32): i32 => x + x
         fn negate(y: i32): i32 => -y";
-    let ast = parse(src);
-    let module = Analyzer::new(&ast, src).analyze().unwrap();
+    let (ast, mut interner) = parse(src);
+    let module = Analyzer::new(&ast, &mut interner).analyze().unwrap();
     check_reads(&module, src, 0, &[("x", 0), ("x", 0)]);
     check_reads(&module, src, 1, &[("y", 0)]);
 }
@@ -125,8 +134,8 @@ fn shadow_initializer_reads_outer_local_and_block_exit_restores_it() {
               x }
             x
         }";
-    let ast = parse(src);
-    let module = Analyzer::new(&ast, src).analyze().unwrap();
+    let (ast, mut interner) = parse(src);
+    let module = Analyzer::new(&ast, &mut interner).analyze().unwrap();
     check_reads(&module, src, 0, &[("x", 0), ("x", 1), ("x", 0)]);
 }
 
@@ -138,8 +147,8 @@ fn sibling_branches_allocate_distinct_locals() {
                        x } else { let x: i32 = 2
                                   x }
         }";
-    let ast = parse(src);
-    let module = Analyzer::new(&ast, src).analyze().unwrap();
+    let (ast, mut interner) = parse(src);
+    let module = Analyzer::new(&ast, &mut interner).analyze().unwrap();
     check_reads(&module, src, 0, &[("flag", 0), ("x", 1), ("x", 2)]);
 }
 
@@ -151,8 +160,8 @@ fn nested_initializer_binds_each_read_to_its_own_declaration() {
                            x }
             x
         }";
-    let ast = parse(src);
-    let module = Analyzer::new(&ast, src).analyze().unwrap();
+    let (ast, mut interner) = parse(src);
+    let module = Analyzer::new(&ast, &mut interner).analyze().unwrap();
     let func = &module.functions[0];
     let mut declarations: Vec<_> = func.declarations.iter().collect();
     declarations.sort_by_key(|(span, _)| span.start());
@@ -169,8 +178,8 @@ fn forward_mutual_and_recursive_calls_bind_the_callee_identifier() {
         fn first(): i32 => second()
         fn second(): i32 => first()
         fn third(): i32 => third()";
-    let ast = parse(src);
-    let module = Analyzer::new(&ast, src).analyze().unwrap();
+    let (ast, mut interner) = parse(src);
+    let module = Analyzer::new(&ast, &mut interner).analyze().unwrap();
     for (i, target) in [1, 0, 2].into_iter().enumerate() {
         let body = ast.functions[i].body;
         let Expr::Call { callee, .. } = &ast.tree[body].expr else {
@@ -188,13 +197,13 @@ fn nested_calls_resolve_both_callees_and_all_arguments() {
         fn f(x: i32, y: i32): i32 => add(neg(y), x)
         fn neg(n: i32): i32 => -n
         fn add(a: i32, b: i32): i32 => a + b";
-    let ast = parse(src);
-    let module = Analyzer::new(&ast, src).analyze().unwrap();
+    let (ast, mut interner) = parse(src);
+    let module = Analyzer::new(&ast, &mut interner).analyze().unwrap();
     let bindings = &module.functions[0].bindings;
     assert_eq!(bindings.len(), 4);
     for (&id, binding) in bindings {
         let node = &ast.tree[id];
-        assert!(matches!(node.expr, Expr::Identifier));
+        assert!(matches!(node.expr, Expr::Identifier(_)));
         match node.span.text(src) {
             "add" => assert!(matches!(binding, Binding::Function(id) if *id == FunctionId::new(2))),
             "neg" => assert!(matches!(binding, Binding::Function(id) if *id == FunctionId::new(1))),

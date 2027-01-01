@@ -1,4 +1,4 @@
-use juan_ast::{FunctionDecl, ModuleDecl, ParamDecl};
+use juan_ast::{FunctionDecl, ModuleDecl, ParamDecl, Path};
 use juan_lexer::tokens::TokenKind;
 use juan_span::Span;
 
@@ -8,29 +8,24 @@ impl Parser<'_> {
     pub(super) fn parse_module(&mut self) -> ParseResult<ModuleDecl> {
         self.expect(TokenKind::Module)?;
 
-        let token = self.expect(TokenKind::Identifier)?;
-
-        let start = token.span.start();
-        let mut end = token.span.end();
+        let mut segments = vec![self.parse_ident()?];
 
         while self.current_token.kind == TokenKind::Dot {
             self.advance()?;
-
-            let token = self.expect(TokenKind::Identifier)?;
-
-            end = token.span.end();
+            segments.push(self.parse_ident()?);
         }
 
+        let span = segments[0].span.to(segments.last().unwrap().span);
+
         Ok(ModuleDecl {
-            path_span: Span::new(start, end),
+            path: Path { segments, span },
         })
     }
 
     pub(super) fn parse_function(&mut self) -> ParseResult<FunctionDecl> {
         let start_token = self.expect(TokenKind::Fn)?;
 
-        let ident_token = self.expect(TokenKind::Identifier)?;
-        let name = ident_token.span;
+        let name = self.parse_ident()?;
 
         let params = self.parse_params()?;
 
@@ -66,10 +61,8 @@ impl Parser<'_> {
         self.skip_newlines()?;
 
         while self.current_token.kind == TokenKind::Identifier {
-            let param_token = self.expect(TokenKind::Identifier)?;
+            let name = self.parse_ident()?;
             self.skip_newlines()?;
-
-            let start = param_token.span.start();
 
             self.expect(TokenKind::Colon)?;
             self.skip_newlines()?;
@@ -78,8 +71,8 @@ impl Parser<'_> {
             self.skip_newlines()?;
 
             let param = ParamDecl {
-                name: param_token.span,
-                span: Span::new(start, ty.name.end()),
+                name,
+                span: Span::new(name.span.start(), ty.name.span.end()),
                 ty,
             };
 

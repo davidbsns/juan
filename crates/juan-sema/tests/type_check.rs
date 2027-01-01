@@ -2,13 +2,18 @@ use juan_ast::{Expr, Literal};
 use juan_lexer::Lexer;
 use juan_parser::Parser;
 use juan_sema::{SemanticModule, analyzer::Analyzer};
+use juan_span::Interner;
 use juan_types::{IntType, TypeKind};
 
 #[track_caller]
 fn check(src: &str, verify: impl FnOnce(&SemanticModule<'_>)) {
     let mut lexer = Lexer::new(src);
-    let ast = Parser::new(&mut lexer).unwrap().parse().unwrap();
-    let module = Analyzer::new(&ast, src)
+    let mut interner = Interner::new();
+    let ast = Parser::new(&mut lexer, &mut interner)
+        .unwrap()
+        .parse()
+        .unwrap();
+    let module = Analyzer::new(&ast, &mut interner)
         .analyze()
         .unwrap_or_else(|err| panic!("{src}: {err}"));
     verify(&module);
@@ -17,8 +22,12 @@ fn check(src: &str, verify: impl FnOnce(&SemanticModule<'_>)) {
 #[track_caller]
 fn reject(src: &str, code: &str, target: &str) -> String {
     let mut lexer = Lexer::new(src);
-    let ast = Parser::new(&mut lexer).unwrap().parse().unwrap();
-    let err = Analyzer::new(&ast, src)
+    let mut interner = Interner::new();
+    let ast = Parser::new(&mut lexer, &mut interner)
+        .unwrap()
+        .parse()
+        .unwrap();
+    let err = Analyzer::new(&ast, &mut interner)
         .analyze()
         .err()
         .unwrap_or_else(|| panic!("accepted {src}"));

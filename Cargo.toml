@@ -20,6 +20,7 @@ serde = { version = "1.0.230", features = ["derive"] }
 postcard = "2.0.0-rc.5"
 ariadne = "0.6.0"
 index_vec = { version = "0.1.4", features = ["serde"] }
+lasso = "0.7.3"
 
 juan-lang = { version = "0.0.0", path = "crates/juan" }
 juan-lexer = { version = "0.1.0", path = "crates/juan-lexer" }

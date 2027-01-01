@@ -195,6 +195,49 @@ fn quoted_text_includes_delimiters_and_preserves_utf8_byte_offsets() {
 }
 
 #[test]
+fn escaped_quotes_backslashes_and_unicode_stay_in_one_token() {
+    for literal in [
+        r#""a\"b\\c\n\r\t""#,
+        r#""ends in \\""#,
+        r#""\u{0}\u{D7FF}\u{E000}\u{1f600}\u{10FFFF}""#,
+    ] {
+        check(
+            &format!("{literal}+1"),
+            &[(Str, literal), (Plus, "+"), (Int, "1")],
+        );
+    }
+}
+
+#[test]
+fn invalid_escapes_highlight_the_consumed_escape_on_utf8_boundaries() {
+    for escape in [
+        r"\q",
+        r"\é",
+        r"\🦀",
+        r"\u{}",
+        r"\u{D800}",
+        r"\u{DFFF}",
+        r"\u{110000}",
+        r"\u{0000000}",
+        r"\u{12",
+        r"\u",
+        "\\",
+    ] {
+        let prefix = "\"café";
+        let src = format!("{prefix}{escape}");
+        let mut lexer = Lexer::new(&src);
+        let err = lexer.next_token().unwrap_err();
+        assert!(
+            matches!(err.kind, LexerError::InvalidEscapeSequence),
+            "{src:?}"
+        );
+        assert_eq!(err.span.range(), prefix.len()..src.len(), "{src:?}");
+        assert_eq!(lexer.text(err.span), escape);
+        assert_eq!(lexer.next_token().unwrap().kind, Eof);
+    }
+}
+
+#[test]
 fn unterminated_string_reports_one_error_then_eof() {
     for src in ["\"", "\"unfinished", "\"8 + true", "\"é"] {
         let mut lexer = Lexer::new(src);

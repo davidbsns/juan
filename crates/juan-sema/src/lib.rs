@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use index_vec::IndexVec;
 use juan_ast::{ExprId, ParsedModule};
-use juan_span::Span;
+use juan_span::{Span, Symbol};
 use juan_types::{FunctionId, FunctionSignature, LocalId, TypeId, TypeTable};
 
 pub mod analyzer;
@@ -15,7 +15,7 @@ mod type_resolver;
 pub struct SemanticModule<'a> {
     pub ast: &'a ParsedModule,
     pub functions: IndexVec<FunctionId, SemanticFunction>,
-    pub lookup: HashMap<String, FunctionId>,
+    pub lookup: HashMap<Symbol, FunctionId>,
     pub types: TypeTable,
 }
 
@@ -42,7 +42,7 @@ impl<'a> SemanticModule<'a> {
     pub fn new(
         ast: &'a ParsedModule,
         functions: IndexVec<FunctionId, SemanticFunction>,
-        lookup: HashMap<String, FunctionId>,
+        lookup: HashMap<Symbol, FunctionId>,
         types: TypeTable,
     ) -> Self {
         Self {

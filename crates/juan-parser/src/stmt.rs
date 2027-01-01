@@ -8,7 +8,7 @@ impl Parser<'_> {
     fn parse_var(&mut self) -> ParseResult<Stmt> {
         // This function should also be used for const
         let let_token = self.expect(TokenKind::Let)?;
-        let var_token = self.expect(TokenKind::Identifier)?;
+        let name = self.parse_ident()?;
 
         let var_type = if self.eat(TokenKind::Colon)? {
             Some(self.parse_type()?)
@@ -28,7 +28,7 @@ impl Parser<'_> {
         let end = self.tree[value].span.end();
 
         Ok(Stmt::VariableDecl {
-            name: var_token.span,
+            name,
             span: Span::new(start, end),
             value,
             var_type,

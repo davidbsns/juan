@@ -11,6 +11,7 @@ use juan_compiler::Compiler;
 use juan_lexer::Lexer;
 use juan_parser::Parser;
 use juan_sema::analyzer::Analyzer;
+use juan_span::Interner;
 
 const HELP: &str = "Usage: cargo dev <command> <file> [args...]
 
@@ -31,20 +32,21 @@ fn main() -> ExitCode {
         ["tokens", file] => with_file(file, tokens::run),
         ["span", file, start, len] => with_file(file, |input| span::run(file, input, start, len)),
         ["ast", file] => with_file(file, |input| {
-            ast::print(&parse(input)?, input);
+            let (parsed, interner) = parse(input)?;
+            ast::print(&parsed, &interner);
             Ok(())
         }),
         ["bytecode", file] => with_file(file, |input| {
-            let parsed = parse(input)?;
-            let module = Analyzer::new(&parsed, input).analyze()?;
-            bytecode::print(&Compiler::new().compile(module, input)?)
+            let (parsed, mut interner) = parse(input)?;
+            let module = Analyzer::new(&parsed, &mut interner).analyze()?;
+            bytecode::print(&Compiler::new().compile(module, &interner)?)
         }),
         ["check", file] => with_file(file, |input| {
-            let parsed = parse(input)?;
-            let module = Analyzer::new(&parsed, input).analyze()?;
+            let (parsed, mut interner) = parse(input)?;
+            let module = Analyzer::new(&parsed, &mut interner).analyze()?;
             println!(
                 "Checked {} ({} functions)",
-                parsed.decl.path_span.text(input),
+                parsed.decl.path.to_dotted_format(&interner),
                 module.functions.len()
             );
             Ok(())
@@ -56,9 +58,11 @@ fn main() -> ExitCode {
     }
 }
 
-fn parse(input: &str) -> Result<juan_ast::ParsedModule, DevError> {
+fn parse(input: &str) -> Result<(juan_ast::ParsedModule, Interner), DevError> {
     let mut lexer = Lexer::new(input);
-    Ok(Parser::new(&mut lexer)?.parse()?)
+    let mut interner = Interner::new();
+    let parsed = Parser::new(&mut lexer, &mut interner)?.parse()?;
+    Ok((parsed, interner))
 }
 
 fn with_file(file: &str, run: impl FnOnce(&str) -> Result<(), DevError>) -> ExitCode {

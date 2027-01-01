@@ -1,10 +1,10 @@
 use juan_ast::Literal;
 use juan_lexer::tokens::{Token, TokenKind};
-use juan_span::Span;
+use juan_span::{Ident, Span};
 
 use crate::{ParseResult, Parser, error::ParserError};
 
-impl Parser<'_> {
+impl<'a> Parser<'a> {
     pub(super) fn advance(&mut self) -> ParseResult<()> {
         self.current_token = self
             .lexer
@@ -58,20 +58,10 @@ impl Parser<'_> {
         Ok(true)
     }
 
-    #[inline]
-    fn current_bytes(&self) -> &[u8] {
-        &self.lexer.src[self.current_token.span.range()]
-    }
-
-    #[inline]
-    fn current_str(&self) -> ParseResult<&str> {
-        std::str::from_utf8(self.current_bytes()).map_err(|_| self.error(ParserError::InvalidUtf8))
-    }
-
     pub(super) fn parse_literal_token(&self) -> ParseResult<Option<Literal>> {
         let lit = match self.current_token.kind {
             TokenKind::Int => {
-                let s = self.current_str()?;
+                let s = self.lexer.text(self.current_token.span);
                 let value: u128 = s
                     .parse()
                     .map_err(|_| self.error(ParserError::IntegerLiteralOverflow))?;
@@ -85,5 +75,12 @@ impl Parser<'_> {
         };
 
         Ok(Some(lit))
+    }
+
+    pub(super) fn parse_ident(&mut self) -> ParseResult<Ident> {
+        let span = self.expect(TokenKind::Identifier)?.span;
+        let text = self.lexer.text(span);
+
+        Ok(Ident::new(self.interner.intern(text), span))
     }
 }

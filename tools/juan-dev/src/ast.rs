@@ -1,31 +1,32 @@
 use juan_ast::{Expr, ExprId, ParsedModule, Stmt, SyntaxTree};
+use juan_span::Interner;
 
-pub fn print(module: &ParsedModule, input: &str) {
-    println!("Module {}", module.decl.path_span.text(input));
+pub fn print(module: &ParsedModule, interner: &Interner) {
+    println!("Module {}", module.decl.path.to_dotted_format(interner));
     for f in &module.functions {
         let ret = f
             .return_type
             .as_ref()
-            .map(|ty| ty.name.text(input))
+            .map(|ty| interner.resolve(ty.name.symbol))
             .unwrap_or("()");
-        println!("  Function {} -> {ret}", f.name.text(input));
+        println!("  Function {} -> {ret}", interner.resolve(f.name.symbol));
         for param in &f.params {
             println!(
                 "    Param {}: {}",
-                param.name.text(input),
-                param.ty.name.text(input)
+                interner.resolve(param.name.symbol),
+                interner.resolve(param.ty.name.symbol)
             );
         }
-        expression(&module.tree, input, f.body, 4, "body");
+        expression(&module.tree, interner, f.body, 4, "body");
     }
 }
 
-fn expression(tree: &SyntaxTree, input: &str, id: ExprId, depth: usize, role: &str) {
+fn expression(tree: &SyntaxTree, interner: &Interner, id: ExprId, depth: usize, role: &str) {
     let node = &tree[id];
-    let child = |role, id| expression(tree, input, id, depth + 2, role);
+    let child = |role, id| expression(tree, interner, id, depth + 2, role);
     print!("{:depth$}{role} {:?} ", "", node.span.range());
     match &node.expr {
-        Expr::Identifier => println!("Identifier {}", node.span.text(input)),
+        Expr::Identifier(symbol) => println!("Identifier {}", interner.resolve(*symbol)),
         Expr::Literal(value) => println!("Literal {value:?}"),
         Expr::Group { inner } => {
             println!("Group");
@@ -51,13 +52,17 @@ fn expression(tree: &SyntaxTree, input: &str, id: ExprId, depth: usize, role: &s
                         value,
                         ..
                     } => {
-                        let name = name.text(input);
+                        let name = interner.resolve(name.symbol);
                         if let Some(ty) = var_type {
-                            println!("{:depth$}  let {name}: {}", "", ty.name.text(input));
+                            println!(
+                                "{:depth$}  let {name}: {}",
+                                "",
+                                interner.resolve(ty.name.symbol)
+                            );
                         } else {
                             println!("{:depth$}  let {name}", "");
                         }
-                        expression(tree, input, *value, depth + 4, "value");
+                        expression(tree, interner, *value, depth + 4, "value");
                     }
                 }
             }

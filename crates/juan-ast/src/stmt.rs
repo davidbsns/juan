@@ -1,12 +1,12 @@
-use juan_span::Span;
+use juan_span::{Ident, Span};
 
 use crate::{ExprId, TypeRef};
 
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Clone)]
+#[derive(Debug, PartialEq, Eq, Clone)]
 pub enum Stmt {
     ExprStmt(ExprId),
     VariableDecl {
-        name: Span,
+        name: Ident,
         span: Span,
         var_type: Option<TypeRef>,
         value: ExprId,

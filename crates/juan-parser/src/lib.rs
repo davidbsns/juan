@@ -4,6 +4,7 @@ use juan_lexer::{
     Lexer,
     tokens::{Token, TokenKind},
 };
+use juan_span::Interner;
 
 use crate::error::ParserError;
 
@@ -19,19 +20,21 @@ type ParseResult<T> = Result<T, SpannedError<ParserError>>;
 
 pub struct Parser<'a> {
     lexer: &'a mut Lexer<'a>,
+    interner: &'a mut Interner,
     current_token: Token,
     tree: SyntaxTree,
     in_parens: bool,
 }
 
 impl<'a> Parser<'a> {
-    pub fn new(lexer: &'a mut Lexer<'a>) -> ParseResult<Self> {
+    pub fn new(lexer: &'a mut Lexer<'a>, interner: &'a mut Interner) -> ParseResult<Self> {
         let current_token = lexer
             .next_token()
             .map_err(|err| err.map(ParserError::Lexer))?;
 
         Ok(Self {
             lexer,
+            interner,
             current_token,
             tree: SyntaxTree::new(),
             in_parens: false,

@@ -1,33 +1,35 @@
+mod cursor;
 pub mod error;
+mod identifier;
+mod number;
+mod string;
 pub mod tokens;
 
 use juan_diagnostics::error::SpannedError;
 use juan_span::Span;
 
-use crate::error::LexerError;
-use crate::tokens::KEYWORDS;
-use crate::tokens::Token;
-use crate::tokens::TokenKind;
+use crate::{
+    error::LexerError,
+    tokens::{Token, TokenKind},
+};
 
 pub struct Lexer<'a> {
-    pub src: &'a [u8],
+    src: &'a str,
     cursor: usize,
 }
 
 pub type LexerResult<T> = Result<T, SpannedError<LexerError>>;
 
 impl<'a> Lexer<'a> {
-    pub fn new(input: &'a str) -> Self {
-        Self {
-            src: input.as_bytes(),
-            cursor: 0,
-        }
+    pub fn new(src: &'a str) -> Self {
+        Self { src, cursor: 0 }
     }
 
     pub fn next_token(&mut self) -> LexerResult<Token> {
         self.skip_whitespace();
 
-        let current_byte = self.src.get(self.cursor);
+        let bytes = self.src.as_bytes();
+        let current_byte = bytes.get(self.cursor);
         let Some(current_byte) = current_byte else {
             return Ok(Token::new(
                 TokenKind::Eof,
@@ -43,7 +45,7 @@ impl<'a> Lexer<'a> {
             b'{' => self.advance(TokenKind::LBrace),
             b'}' => self.advance(TokenKind::RBrace),
             b':' => self.advance(TokenKind::Colon),
-            b'=' if self.src.get(self.cursor + 1) == Some(&b'>') => {
+            b'=' if bytes.get(self.cursor + 1) == Some(&b'>') => {
                 self.advance_pair(TokenKind::FatArrow)
             }
             b'=' => self.with_equal(TokenKind::Eq, TokenKind::EqEq),
@@ -55,21 +57,10 @@ impl<'a> Lexer<'a> {
             b'*' => self.advance(TokenKind::Star),
             b'/' => self.advance(TokenKind::Slash),
             b'%' => self.advance(TokenKind::Percent),
-            b'\n' => self.advance(TokenKind::Newline),
-            b'\r' => {
-                let start = self.cursor;
-                self.cursor += 1;
-
-                if self.src.get(self.cursor) == Some(&b'\n') {
-                    self.cursor += 1;
-                }
-
-                Ok(Token::new(
-                    TokenKind::Newline,
-                    Span::new(start, self.cursor),
-                ))
+            b'\r' if bytes.get(self.cursor + 1) == Some(&b'\n') => {
+                self.advance_pair(TokenKind::Newline)
             }
-
+            b'\n' | b'\r' => self.advance(TokenKind::Newline),
             b'0'..=b'9' => self.read_num(),
             b'"' => self.read_string(),
             b'a'..=b'z' | b'A'..=b'Z' | b'_' => self.read_identifier(),
@@ -77,131 +68,7 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    fn read_unknown(&mut self) -> LexerResult<Token> {
-        let start = self.cursor;
-        self.cursor += 1;
-
-        while let Some(&byte) = self.src.get(self.cursor) {
-            if byte & 0b1100_0000 != 0b1000_0000 {
-                break;
-            }
-
-            self.cursor += 1;
-        }
-
-        Err(SpannedError {
-            kind: LexerError::InvalidCharacter,
-            span: Span::new(start, self.cursor),
-        })
-    }
-
-    fn with_equal(&mut self, single: TokenKind, pair: TokenKind) -> LexerResult<Token> {
-        if self.src.get(self.cursor + 1) == Some(&b'=') {
-            self.advance_pair(pair)
-        } else {
-            self.advance(single)
-        }
-    }
-
-    fn advance_pair(&mut self, kind: TokenKind) -> LexerResult<Token> {
-        let start = self.cursor;
-        self.cursor += 2;
-        Ok(Token::new(kind, Span::new(start, self.cursor)))
-    }
-
-    fn advance(&mut self, kind: TokenKind) -> LexerResult<Token> {
-        let start = self.cursor;
-        self.cursor += 1;
-
-        Ok(Token::new(kind, Span::new(start, self.cursor)))
-    }
-
-    fn skip_whitespace(&mut self) {
-        while let Some(byte) = self.src.get(self.cursor) {
-            if byte.is_ascii_whitespace() && !matches!(byte, b'\n' | b'\r') {
-                self.cursor += 1;
-            } else {
-                break;
-            }
-        }
-    }
-
-    fn read_string(&mut self) -> LexerResult<Token> {
-        let start = self.cursor;
-        let mut end = self.cursor + 1;
-        while end < self.src.len() && self.src[end] != b'"' {
-            end += 1;
-        }
-
-        if end < self.src.len() {
-            self.cursor = end + 1;
-            Ok(Token::new(TokenKind::Str, Span::new(start, end + 1)))
-        } else {
-            self.cursor = self.src.len();
-            Err(SpannedError {
-                kind: LexerError::UnterminatedString,
-                span: Span::new(start, start + 1),
-            })
-        }
-    }
-
-    fn read_num(&mut self) -> LexerResult<Token> {
-        let start = self.cursor;
-        let mut end = start;
-        let mut is_float = false;
-
-        while end < self.src.len() && self.src[end].is_ascii_digit() {
-            end += 1;
-        }
-
-        if end < self.src.len() && self.src[end] == b'.' {
-            let next_byte = self.src.get(end + 1).copied();
-            let is_next_digit = next_byte.is_some_and(|b| b.is_ascii_digit());
-
-            if is_next_digit {
-                is_float = true;
-                end += 1;
-
-                while end < self.src.len() && self.src[end].is_ascii_digit() {
-                    end += 1;
-                }
-            }
-        }
-
-        self.cursor = end;
-
-        let kind = if is_float {
-            TokenKind::Float
-        } else {
-            TokenKind::Int
-        };
-
-        Ok(Token::new(kind, Span::new(start, end)))
-    }
-
-    fn read_identifier(&mut self) -> LexerResult<Token> {
-        let start = self.cursor;
-        let mut end = self.cursor;
-        while end < self.src.len() {
-            let byte = self.src[end];
-            if !byte.is_ascii_alphanumeric() && byte != b'_' {
-                break;
-            }
-
-            end += 1;
-        }
-
-        let ident = self.src.get(start..end);
-        let Some(ident) = ident else {
-            return Ok(Token::new(TokenKind::Eof, Span::new(start, end)));
-        };
-
-        self.cursor = end;
-
-        if let Some(kind) = KEYWORDS.get(ident) {
-            Ok(Token::new(*kind, Span::new(start, end)))
-        } else {
-            Ok(Token::new(TokenKind::Identifier, Span::new(start, end)))
-        }
+    pub fn text(&self, span: Span) -> &'a str {
+        span.text(self.src)
     }
 }

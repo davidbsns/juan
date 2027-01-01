@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use index_vec::IndexVec;
 use juan_ast::{FunctionDecl, ParsedModule};
 use juan_diagnostics::error::SpannedError;
+use juan_span::{Interner, Symbol};
 use juan_types::{FunctionSignature, PrimitiveTypes, TypeTable};
 
 use crate::{
@@ -13,27 +14,33 @@ use crate::{
     type_resolver::TypeResolver,
 };
 
-pub struct Analyzer<'a> {
-    module: &'a ParsedModule,
-    src: &'a str,
+pub struct Analyzer<'ast, 'i> {
+    module: &'ast ParsedModule,
+    interner: &'i Interner,
 
     types: TypeTable,
     primitives: PrimitiveTypes,
-    resolver: TypeResolver,
+    resolver: TypeResolver<'i>,
 
-    functions: HashMap<&'a str, FunctionId>,
+    functions: HashMap<Symbol, FunctionId>,
     signatures: IndexVec<FunctionId, FunctionSignature>,
 }
 
-impl<'a> Analyzer<'a> {
-    pub fn new(module: &'a ParsedModule, src: &'a str) -> Self {
+impl<'ast, 'i> Analyzer<'ast, 'i> {
+    pub fn new(module: &'ast ParsedModule, interner: &'i mut Interner) -> Self {
         let mut types = TypeTable::new();
         let primitives = PrimitiveTypes::new(&mut types);
-        let resolver = TypeResolver::new(&primitives);
+
+        let names = primitives
+            .iter()
+            .map(|(name, id)| (interner.intern(name), id))
+            .collect();
+
+        let resolver = TypeResolver::new(names, interner);
 
         Self {
             module,
-            src,
+            interner,
 
             types,
             primitives,
@@ -44,21 +51,15 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    pub fn analyze(mut self) -> SemaResult<SemanticModule<'a>> {
+    pub fn analyze(mut self) -> SemaResult<SemanticModule<'ast>> {
         self.collect_functions()?;
 
         let functions = self.analyze_functions()?;
 
-        let lookup = self
-            .functions
-            .into_iter()
-            .map(|(name, id)| (name.to_owned(), id))
-            .collect();
-
         Ok(SemanticModule {
             ast: self.module,
             functions,
-            lookup,
+            lookup: self.functions,
             types: self.types,
         })
     }
@@ -68,12 +69,12 @@ impl<'a> Analyzer<'a> {
 
         let ctx = AnalysisContext {
             ast: &self.module.tree,
-            src: self.src,
             types: &self.types,
             primitives: &self.primitives,
             resolver: &self.resolver,
             functions: &self.functions,
             signatures: &self.signatures,
+            interner: self.interner,
         };
 
         for (func, signature) in self.module.functions.iter().zip(&self.signatures) {
@@ -89,18 +90,18 @@ impl<'a> Analyzer<'a> {
 
     fn collect_functions(&mut self) -> SemaResult<()> {
         for function in self.module.functions.iter() {
-            let name = function.name.text(self.src);
+            let name = &function.name.symbol;
             if self.functions.contains_key(name) {
                 return Err(SpannedError {
-                    kind: SemaError::DuplicateFunctionName(name.to_string()),
-                    span: function.name,
+                    kind: SemaError::DuplicateFunctionName(self.interner.resolve(*name).to_owned()),
+                    span: function.name.span,
                 });
             }
 
             let signature = self.resolve_signature(function)?;
 
             let id = self.signatures.push(signature);
-            self.functions.insert(name, id);
+            self.functions.insert(*name, id);
         }
 
         Ok(())
@@ -110,11 +111,11 @@ impl<'a> Analyzer<'a> {
         let parameter_types = func
             .params
             .iter()
-            .map(|param| self.resolver.resolve_type(&param.ty, self.src))
+            .map(|param| self.resolver.resolve_type(&param.ty))
             .collect::<Result<Vec<_>, _>>()?;
 
         let return_type = match &func.return_type {
-            Some(ty) => self.resolver.resolve_type(ty, self.src)?,
+            Some(ty) => self.resolver.resolve_type(ty)?,
             None => self.primitives.unit,
         };
 

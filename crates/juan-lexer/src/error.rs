@@ -24,7 +24,6 @@ impl IntoDiagnostic for LexerError {
                 .code("E0002")
                 .label(span, "String starts here")
                 .help("Add a closing double quote."),
-            // TODO: handle ts in the lexer
             Self::InvalidEscapeSequence => Diagnostic::error(span, self.to_string())
                 .code("E0003")
                 .label(span, "Invalid escape sequence")

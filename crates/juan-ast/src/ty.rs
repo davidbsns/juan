@@ -1,6 +1,6 @@
-use juan_span::Span;
+use juan_span::Ident;
 
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Clone)]
+#[derive(Debug, PartialEq, Eq, Clone)]
 pub struct TypeRef {
-    pub name: Span,
+    pub name: Ident,
 }

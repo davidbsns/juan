@@ -1,20 +1,20 @@
-use juan_span::Span;
+use juan_span::{Span, Symbol};
 use la_arena::Idx;
 
 use crate::{BinaryOp, Stmt, UnaryOp};
 
 pub type ExprId = Idx<ExprNode>;
 
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Clone, Copy)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Literal {
     Int(u128),
     Bool(bool),
 }
 
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Clone)]
+#[derive(Debug, PartialEq, Eq, Clone)]
 pub enum Expr {
     Literal(Literal),
-    Identifier,
+    Identifier(Symbol),
     BinaryOp {
         op: BinaryOp,
         left: ExprId,
@@ -42,7 +42,7 @@ pub enum Expr {
     },
 }
 
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct ExprNode {
     pub expr: Expr,
     pub span: Span,

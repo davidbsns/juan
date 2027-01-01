@@ -156,11 +156,11 @@ impl Parser<'_> {
             TokenKind::If => self.parse_if(),
 
             TokenKind::Identifier => {
-                let span = self.expect(TokenKind::Identifier)?.span;
+                let ident = self.parse_ident()?;
 
                 let idx = self.tree.alloc(ExprNode {
-                    expr: Expr::Identifier,
-                    span,
+                    expr: Expr::Identifier(ident.symbol),
+                    span: ident.span,
                 });
 
                 Ok(idx)

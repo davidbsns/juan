@@ -20,4 +20,5 @@ juan-bytecode.workspace = true
 juan-diagnostics.workspace = true
 juan-sema.workspace = true
 juan-types.workspace = true
+juan-span.workspace = true
 thiserror.workspace = true

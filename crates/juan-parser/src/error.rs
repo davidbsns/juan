@@ -20,9 +20,6 @@ pub enum ParserError {
         found: TokenKind,
     },
 
-    #[error("invalid utf-8")]
-    InvalidUtf8,
-
     #[error("integer literal is too large")]
     IntegerLiteralOverflow,
 
@@ -66,9 +63,6 @@ impl IntoDiagnostic for ParserError {
             Self::ExpectedOneOf { ref expected, .. } => diagnostic()
                 .code("E0103")
                 .label(span, &format!("Expected {} here", alternatives(expected))),
-            Self::InvalidUtf8 => diagnostic()
-                .code("E0104")
-                .label(span, "This token contains invalid UTF-8"),
             Self::IntegerLiteralOverflow => diagnostic()
                 .code("E0105")
                 .label(
