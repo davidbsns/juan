@@ -1,52 +1,31 @@
-use juan_diagnostics::error::SpannedError;
-use juan_span::Span;
-
 use crate::{
-    Lexer, LexerResult,
-    error::LexerError,
-    tokens::{Token, TokenKind},
+    Lexer,
+    token::{Token, TokenKind},
 };
 
 impl Lexer<'_> {
-    pub(super) fn read_unknown(&mut self) -> LexerResult<Token> {
-        let start = self.cursor;
+    pub(super) fn read_unknown(&mut self) -> Token {
         self.cursor += 1;
         self.advance_to_char_boundary();
 
-        Err(SpannedError {
-            kind: LexerError::InvalidCharacter,
-            span: Span::new(start, self.cursor),
-        })
-    }
-
-    pub(super) fn with_equal(&mut self, single: TokenKind, pair: TokenKind) -> LexerResult<Token> {
-        if self.src.as_bytes().get(self.cursor + 1) == Some(&b'=') {
-            self.advance_pair(pair)
-        } else {
-            self.advance(single)
-        }
+        self.finish_token(TokenKind::Unknown)
     }
 
     pub(super) fn advance_to_char_boundary(&mut self) {
-        while !self.src.is_char_boundary(self.cursor) {
-            self.cursor += 1;
-        }
+        self.cursor = self.src.ceil_char_boundary(self.cursor);
     }
 
-    pub(super) fn advance_pair(&mut self, kind: TokenKind) -> LexerResult<Token> {
-        let start = self.cursor;
+    pub(super) fn advance_pair(&mut self, kind: TokenKind) -> Token {
         self.cursor += 2;
-        Ok(Token::new(kind, Span::new(start, self.cursor)))
+        self.finish_token(kind)
     }
 
-    pub(super) fn advance(&mut self, kind: TokenKind) -> LexerResult<Token> {
-        let start = self.cursor;
+    pub(super) fn advance(&mut self, kind: TokenKind) -> Token {
         self.cursor += 1;
-
-        Ok(Token::new(kind, Span::new(start, self.cursor)))
+        self.finish_token(kind)
     }
 
-    pub(super) fn skip_whitespace(&mut self) {
+    pub(super) fn read_whitespace(&mut self) -> Token {
         while let Some(byte) = self.src.as_bytes().get(self.cursor) {
             if byte.is_ascii_whitespace() && !matches!(byte, b'\n' | b'\r') {
                 self.cursor += 1;
@@ -54,5 +33,13 @@ impl Lexer<'_> {
                 break;
             }
         }
+
+        self.finish_token(TokenKind::Whitespace)
+    }
+
+    pub(super) fn finish_token(&self, kind: TokenKind) -> Token {
+        debug_assert!(self.cursor > self.token_start);
+
+        Token::new(kind, (self.cursor - self.token_start) as u32)
     }
 }

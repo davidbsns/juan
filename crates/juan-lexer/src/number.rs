@@ -1,14 +1,10 @@
-use juan_span::Span;
-
 use crate::{
-    Lexer, LexerResult,
-    tokens::{Token, TokenKind},
+    Lexer,
+    token::{Token, TokenKind},
 };
 
 impl Lexer<'_> {
-    pub(super) fn read_num(&mut self) -> LexerResult<Token> {
-        let start = self.cursor;
-
+    pub(super) fn read_num(&mut self) -> Token {
         self.read_digits();
 
         let kind = if self.read_fraction() {
@@ -17,7 +13,7 @@ impl Lexer<'_> {
             TokenKind::Int
         };
 
-        Ok(Token::new(kind, Span::new(start, self.cursor)))
+        self.finish_token(kind)
     }
 
     fn read_digits(&mut self) {

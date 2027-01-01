@@ -1,23 +1,28 @@
 use juan_diagnostics::render::{Diagnostic, IntoDiagnostic};
-use juan_lexer::{error::LexerError, tokens::TokenKind};
+use juan_lexer::Punctuation;
 use juan_span::Span;
 use thiserror::Error;
+
+use crate::{
+    lexer::error::LexerError,
+    token::{TokenDescription, exp},
+};
 
 #[derive(Debug, Error)]
 pub enum ParserError {
     #[error("unexpected token, found {0}")]
-    UnexpectedToken(TokenKind),
+    UnexpectedToken(TokenDescription),
 
     #[error("expected {expected}, found {found}")]
     ExpectedToken {
-        expected: TokenKind,
-        found: TokenKind,
+        expected: TokenDescription,
+        found: TokenDescription,
     },
 
     #[error("expected {}, found {found}", alternatives(.expected))]
     ExpectedOneOf {
-        expected: Vec<TokenKind>,
-        found: TokenKind,
+        expected: Vec<TokenDescription>,
+        found: TokenDescription,
     },
 
     #[error("integer literal is too large")]
@@ -27,19 +32,25 @@ pub enum ParserError {
     InvalidLiteral,
 
     #[error("expected expression, found {found}")]
-    ExpectedExpression { found: TokenKind },
+    ExpectedExpression { found: TokenDescription },
 
     #[error("expected declaration, found {found}")]
-    ExpectedDeclaration { found: TokenKind },
+    ExpectedDeclaration { found: TokenDescription },
 
     #[error("unclosed delimiter, expected `{expected}`")]
-    UnclosedDelimiter { opening: Span, expected: TokenKind },
+    UnclosedDelimiter {
+        opening: Span,
+        expected: Punctuation,
+    },
 
     #[error("comparison operators cannot be chained")]
     ChainedComparison { previous: Span },
 
     #[error("missing variable initializer")]
     MissingInitializer,
+
+    #[error("expected identifier, found {found}")]
+    ExpectedIdentifier { found: TokenDescription },
 
     #[error(transparent)]
     Lexer(#[from] LexerError),
@@ -52,8 +63,8 @@ impl IntoDiagnostic for ParserError {
             Self::UnexpectedToken(found) => diagnostic().code("E0101").label(
                 span,
                 match found {
-                    TokenKind::Eof => "The file ends here",
-                    TokenKind::Newline => "Unexpected line break here",
+                    exp!(Eof) => "The file ends here",
+                    exp!(Newline) => "Unexpected line break here",
                     _ => "This token cannot appear here",
                 },
             ),
@@ -93,12 +104,15 @@ impl IntoDiagnostic for ParserError {
                 .code("E0111")
                 .label(span, "Expected a value after `=`")
                 .help("Initialize the variable with an expression, for example `let x: i32 = 0`."),
+            Self::ExpectedIdentifier { .. } => diagnostic()
+                .code("E0112")
+                .label(span, "Expected an identifier here"),
             Self::Lexer(error) => error.into_diagnostic(span),
         }
     }
 }
 
-fn alternatives(tokens: &[TokenKind]) -> String {
+fn alternatives(tokens: &[TokenDescription]) -> String {
     match tokens {
         [] => "valid token".into(),
         [only] => only.to_string(),

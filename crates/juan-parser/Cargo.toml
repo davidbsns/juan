@@ -9,6 +9,7 @@ readme.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+phf.workspace = true
 thiserror.workspace = true
 juan-lexer.workspace = true
 juan-span.workspace = true

@@ -1,15 +1,14 @@
-use juan_span::Span;
-
 use crate::{
-    Lexer, LexerResult,
-    tokens::{KEYWORDS, Token, TokenKind},
+    Lexer,
+    token::{Token, TokenKind},
 };
 
 impl Lexer<'_> {
-    pub(super) fn read_identifier(&mut self) -> LexerResult<Token> {
+    pub(super) fn read_identifier(&mut self) -> Token {
         let start = self.cursor;
         let mut end = self.cursor;
         let bytes = self.src.as_bytes();
+
         while end < bytes.len() {
             let byte = bytes[end];
             if !byte.is_ascii_alphanumeric() && byte != b'_' {
@@ -19,17 +18,11 @@ impl Lexer<'_> {
             end += 1;
         }
 
-        let ident = bytes.get(start..end);
-        let Some(ident) = ident else {
-            return Ok(Token::new(TokenKind::Eof, Span::new(start, end)));
-        };
+        if bytes.get(start..end).is_none() {
+            return self.finish_token(TokenKind::Eof);
+        }
 
         self.cursor = end;
-
-        if let Some(kind) = KEYWORDS.get(ident) {
-            Ok(Token::new(*kind, Span::new(start, end)))
-        } else {
-            Ok(Token::new(TokenKind::Identifier, Span::new(start, end)))
-        }
+        self.finish_token(TokenKind::Identifier)
     }
 }

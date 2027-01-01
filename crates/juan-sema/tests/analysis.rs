@@ -1,5 +1,4 @@
 use juan_ast::{Expr, ParsedModule, Stmt};
-use juan_lexer::Lexer;
 use juan_parser::Parser;
 use juan_sema::{Binding, SemanticModule, analyzer::Analyzer};
 use juan_span::Interner;
@@ -7,12 +6,8 @@ use juan_types::{FunctionId, IntType, LocalId, TypeKind};
 
 #[track_caller]
 fn parse(src: &str) -> (ParsedModule, Interner) {
-    let mut lexer = Lexer::new(src);
     let mut interner = Interner::new();
-    let parsed = Parser::new(&mut lexer, &mut interner)
-        .unwrap()
-        .parse()
-        .unwrap();
+    let parsed = Parser::new(src, &mut interner).unwrap().parse().unwrap();
     (parsed, interner)
 }
 

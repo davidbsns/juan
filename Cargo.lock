@@ -246,11 +246,7 @@ dependencies = [
 name = "juan-lexer"
 version = "0.1.0"
 dependencies = [
- "juan-diagnostics",
- "juan-span",
- "phf",
  "proptest",
- "thiserror",
 ]
 
 [[package]]
@@ -261,6 +257,7 @@ dependencies = [
  "juan-diagnostics",
  "juan-lexer",
  "juan-span",
+ "phf",
  "thiserror",
 ]
 

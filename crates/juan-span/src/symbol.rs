@@ -19,6 +19,10 @@ impl Interner {
         Symbol(self.inner.get_or_intern(text))
     }
 
+    pub fn intern_static(&mut self, text: &'static str) -> Symbol {
+        Symbol(self.inner.get_or_intern_static(text))
+    }
+
     pub fn resolve(&self, symbol: Symbol) -> &str {
         self.inner.resolve(&symbol.0)
     }

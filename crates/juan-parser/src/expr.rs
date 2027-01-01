@@ -1,11 +1,11 @@
-use juan_ast::{BinaryOp, Expr, ExprId, ExprNode, Precedence, UnaryOp};
+use juan_ast::{BinaryOp, Expr, ExprId, ExprNode, Precedence};
 use juan_diagnostics::error::SpannedError;
-use juan_lexer::tokens::TokenKind;
+use juan_lexer::Punctuation;
 use juan_span::Span;
 
-use crate::{ParseResult, Parser, error::ParserError};
+use crate::{ParseResult, Parser, error::ParserError, lexer::token::TokenKind, token::exp};
 
-impl Parser<'_> {
+impl Parser<'_, '_> {
     pub(super) fn parse_expr(&mut self, in_parens: bool) -> ParseResult<ExprId> {
         let previous = self.in_parens;
         self.in_parens = in_parens;
@@ -49,10 +49,8 @@ impl Parser<'_> {
     }
 
     fn parse_unary(&mut self) -> ParseResult<ExprId> {
-        let op = match self.current_token.kind {
-            TokenKind::Minus => UnaryOp::Neg,
-            TokenKind::Bang => UnaryOp::Not,
-            _ => return self.parse_postfix(),
+        let Some(op) = self.current_unary_op() else {
+            return self.parse_postfix();
         };
 
         let start = self.current_token.span.start();
@@ -78,14 +76,14 @@ impl Parser<'_> {
                 self.skip_newlines()?;
             }
 
-            if self.current_token.kind != TokenKind::LParen {
+            if !self.check(exp!(LParen)) {
                 return Ok(current_expr);
             }
 
             let args = self.parse_args()?;
 
             let callee_start = self.tree[current_expr].span.start();
-            let paren_end = self.expect(TokenKind::RParen)?.span.end();
+            let paren_end = self.expect(exp!(RParen))?.span.end();
 
             current_expr = self.tree.alloc(ExprNode {
                 expr: Expr::Call {
@@ -98,19 +96,19 @@ impl Parser<'_> {
     }
 
     fn parse_args(&mut self) -> ParseResult<Vec<ExprId>> {
-        let opening = self.expect(TokenKind::LParen)?.span;
+        let opening = self.expect(exp!(LParen))?.span;
         self.skip_newlines()?;
 
         let mut args = Vec::new();
-        while self.current_token.kind != TokenKind::RParen {
-            self.check_delimiter(opening, TokenKind::RParen)?;
+        while !self.check(exp!(RParen)) {
+            self.check_delimiter(opening, Punctuation::RParen)?;
             let arg = self.parse_expr(true)?;
             args.push(arg);
 
             self.skip_newlines()?;
-            self.check_delimiter(opening, TokenKind::RParen)?;
-            if self.current_token.kind != TokenKind::RParen {
-                self.expect(TokenKind::Comma)?;
+            self.check_delimiter(opening, Punctuation::RParen)?;
+            if !self.check(exp!(RParen)) {
+                self.expect(exp!(Comma))?;
             }
             self.skip_newlines()?;
         }
@@ -119,31 +117,30 @@ impl Parser<'_> {
     }
 
     fn parse_primary(&mut self) -> ParseResult<ExprId> {
+        if let Some(literal) = self.parse_literal_token()? {
+            let span = self.current_token.span;
+            self.advance()?;
+
+            return Ok(self.tree.alloc(ExprNode {
+                expr: Expr::Literal(literal),
+                span,
+            }));
+        }
+
+        if self.check(exp!(kw If)) {
+            return self.parse_if();
+        }
+
         match self.current_token.kind {
-            TokenKind::Int | TokenKind::True | TokenKind::False => {
-                if let Some(literal) = self.parse_literal_token()? {
-                    let span = self.current_token.span;
-                    let idx = self.tree.alloc(ExprNode {
-                        expr: Expr::Literal(literal),
-                        span,
-                    });
-
-                    self.advance()?;
-                    Ok(idx)
-                } else {
-                    Err(self.error(ParserError::InvalidLiteral))
-                }
-            }
-
-            TokenKind::LParen => {
-                let opening = self.expect(TokenKind::LParen)?.span;
+            TokenKind::Punctuation(Punctuation::LParen) => {
+                let opening = self.expect(exp!(LParen))?.span;
                 self.skip_newlines()?;
 
-                self.check_delimiter(opening, TokenKind::RParen)?;
+                self.check_delimiter(opening, Punctuation::RParen)?;
                 let inner = self.parse_expr(true)?;
-                self.check_delimiter(opening, TokenKind::RParen)?;
+                self.check_delimiter(opening, Punctuation::RParen)?;
 
-                let closing = self.expect(TokenKind::RParen)?.span;
+                let closing = self.expect(exp!(RParen))?.span;
 
                 Ok(self.tree.alloc(ExprNode {
                     expr: Expr::Group { inner },
@@ -151,37 +148,36 @@ impl Parser<'_> {
                 }))
             }
 
-            TokenKind::LBrace => self.parse_block(),
+            TokenKind::Punctuation(Punctuation::LBrace) => self.parse_block(),
 
-            TokenKind::If => self.parse_if(),
-
-            TokenKind::Identifier => {
+            TokenKind::Identifier(_) => {
                 let ident = self.parse_ident()?;
 
-                let idx = self.tree.alloc(ExprNode {
+                Ok(self.tree.alloc(ExprNode {
                     expr: Expr::Identifier(ident.symbol),
                     span: ident.span,
-                });
-
-                Ok(idx)
+                }))
             }
 
-            found => Err(self.error(ParserError::ExpectedExpression { found })),
+            _ => Err(self.error(ParserError::ExpectedExpression {
+                found: self.found(),
+            })),
         }
     }
 
     fn parse_if(&mut self) -> ParseResult<ExprId> {
-        let token = self.expect(TokenKind::If)?;
+        let token = self.expect(exp!(kw If))?;
 
         let if_start = token.span.start();
 
         let condition = self.parse_expr(false)?;
         let then_branch = self.parse_block()?;
 
-        let else_branch = if self.eat(TokenKind::Else)? {
-            Some(match self.current_token.kind {
-                TokenKind::If => self.parse_if()?,
-                _ => self.parse_block()?,
+        let else_branch = if self.eat(exp!(kw Else))? {
+            Some(if self.check(exp!(kw If)) {
+                self.parse_if()?
+            } else {
+                self.parse_block()?
             })
         } else {
             None
@@ -201,11 +197,11 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_block(&mut self) -> ParseResult<ExprId> {
-        let opening = self.expect(TokenKind::LBrace)?.span;
+        let opening = self.expect(exp!(LBrace))?.span;
 
         let (statements, tail) = self.parse_block_contents(opening)?;
 
-        let closing = self.expect(TokenKind::RBrace)?.span;
+        let closing = self.expect(exp!(RBrace))?.span;
 
         Ok(self.tree.alloc(ExprNode {
             expr: Expr::Block { statements, tail },

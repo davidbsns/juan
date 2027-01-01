@@ -1,5 +1,5 @@
 use index_vec::IndexVec;
-use juan_span::Span;
+use juan_span::{Span, Symbol};
 use juan_types::LocalId;
 
 use crate::{
@@ -15,9 +15,10 @@ pub struct LocalDecl {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Function {
-    pub name: String,
+    pub name: Symbol,
     pub return_type: MachineType,
     pub parameter_count: u32,
     pub locals: IndexVec<LocalId, LocalDecl>,
     pub blocks: IndexVec<BlockId, BasicBlock>,
+    pub span: Span,
 }

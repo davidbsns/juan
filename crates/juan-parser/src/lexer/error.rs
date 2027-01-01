@@ -1,6 +1,11 @@
-use juan_diagnostics::render::{Diagnostic, IntoDiagnostic};
+use juan_diagnostics::{
+    error::SpannedError,
+    render::{Diagnostic, IntoDiagnostic},
+};
 use juan_span::Span;
 use thiserror::Error;
+
+pub type LexerResult<T> = Result<T, SpannedError<LexerError>>;
 
 #[derive(Debug, Error)]
 pub enum LexerError {

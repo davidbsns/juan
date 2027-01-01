@@ -1,60 +1,49 @@
 use juan_lexer::{
     Lexer,
-    error::LexerError,
-    tokens::TokenKind::{self, *},
+    Punctuation::*,
+    TokenKind::{self, *},
 };
 
-// Bound the number of reads even if a broken lexer stops advancing.
+const STRING: TokenKind = Str { terminated: true };
+const UNTERMINATED: TokenKind = Str { terminated: false };
+
+// Check every byte, including whitespace, without reading indefinitely on a stalled lexer.
 #[track_caller]
 fn check(src: &str, expected: &[(TokenKind, &str)]) {
     let mut lexer = Lexer::new(src);
     let mut offset = 0;
     for &(kind, text) in expected {
-        let rest = src[offset..].trim_start_matches([' ', '\t']);
-        offset = src.len() - rest.len();
-        let token = lexer
-            .next_token()
-            .unwrap_or_else(|err| panic!("{src:?} at byte {offset}: {err}"));
+        let token = lexer.next_token();
         assert_eq!(token.kind, kind, "{src:?} at byte {offset}");
-        assert_eq!(
-            token.span.range(),
-            offset..offset + text.len(),
-            "{src:?}: {text:?}"
-        );
-        assert_eq!(token.span.text(src), text, "{src:?} at byte {offset}");
-        offset += text.len();
+        assert_eq!(token.len as usize, text.len(), "{src:?} at byte {offset}");
+        let end = offset + token.len as usize;
+        assert_eq!(&src[offset..end], text, "{src:?} at byte {offset}");
+        if let Punctuation(punct) = kind {
+            assert_eq!(punct.to_string(), text);
+        }
+        offset = end;
     }
-    assert!(
-        src[offset..].trim_matches([' ', '\t']).is_empty(),
-        "{src:?}"
-    );
-    let eof = lexer.next_token().expect("expected EOF");
+    assert_eq!(offset, src.len(), "{src:?}");
+    let eof = lexer.next_token();
     assert_eq!(eof.kind, Eof, "{src:?}");
-    assert_eq!(eof.span.range(), src.len()..src.len(), "{src:?}");
-    assert_eq!(lexer.next_token().unwrap(), eof, "unstable EOF for {src:?}");
+    assert_eq!(eof.len, 0, "{src:?}");
+    assert_eq!(lexer.next_token(), eof, "unstable EOF for {src:?}");
 }
 
 #[test]
-fn empty_and_horizontal_whitespace_only_inputs_end_at_source_length() {
-    for src in ["", " ", "\t", "   \t \t"] {
-        check(src, &[]);
+fn empty_input_and_whitespace_runs() {
+    check("", &[]);
+    for src in [" ", "\t", "   \t \t", "\u{c} \t"] {
+        check(src, &[(Whitespace, src)]);
     }
 }
 
 #[test]
-fn all_keywords_require_an_exact_match() {
-    for (kind, word) in [
-        (Module, "module"),
-        (Import, "import"),
-        (Fn, "fn"),
-        (Let, "let"),
-        (Mut, "mut"),
-        (If, "if"),
-        (Else, "else"),
-        (True, "true"),
-        (False, "false"),
+fn keywords_and_their_variants_are_raw_identifiers() {
+    for word in [
+        "module", "import", "fn", "let", "mut", "if", "else", "true", "false",
     ] {
-        check(word, &[(kind, word)]);
+        check(word, &[(Identifier, word)]);
         for ident in [
             format!("{word}2"),
             format!("_{word}"),
@@ -74,16 +63,21 @@ fn identifiers_include_underscores_digits_and_type_names() {
 }
 
 #[test]
-fn newline_spans_preserve_line_endings() {
+fn newline_tokens_preserve_line_endings() {
     for nl in ["\n", "\r", "\r\n"] {
         let src = format!("  x\t{nl} {nl}\ty  ");
         check(
             &src,
             &[
+                (Whitespace, "  "),
                 (Identifier, "x"),
+                (Whitespace, "\t"),
                 (Newline, nl),
+                (Whitespace, " "),
                 (Newline, nl),
+                (Whitespace, "\t"),
                 (Identifier, "y"),
+                (Whitespace, "  "),
             ],
         );
         check(nl, &[(Newline, nl)]);
@@ -95,18 +89,18 @@ fn punctuation_and_arithmetic_need_no_separators() {
     check(
         ".,():{}+-*/%",
         &[
-            (Dot, "."),
-            (Comma, ","),
-            (LParen, "("),
-            (RParen, ")"),
-            (Colon, ":"),
-            (LBrace, "{"),
-            (RBrace, "}"),
-            (Plus, "+"),
-            (Minus, "-"),
-            (Star, "*"),
-            (Slash, "/"),
-            (Percent, "%"),
+            (Punctuation(Dot), "."),
+            (Punctuation(Comma), ","),
+            (Punctuation(LParen), "("),
+            (Punctuation(RParen), ")"),
+            (Punctuation(Colon), ":"),
+            (Punctuation(LBrace), "{"),
+            (Punctuation(RBrace), "}"),
+            (Punctuation(Plus), "+"),
+            (Punctuation(Minus), "-"),
+            (Punctuation(Star), "*"),
+            (Punctuation(Slash), "/"),
+            (Punctuation(Percent), "%"),
         ],
     );
 }
@@ -124,10 +118,14 @@ fn operator_lookahead_handles_eof_and_adjacent_operands() {
         (">=", GreaterEqual),
         ("=>", FatArrow),
     ] {
-        check(op, &[(kind, op)]);
+        check(op, &[(Punctuation(kind), op)]);
         check(
             &format!("x{op}y"),
-            &[(Identifier, "x"), (kind, op), (Identifier, "y")],
+            &[
+                (Identifier, "x"),
+                (Punctuation(kind), op),
+                (Identifier, "y"),
+            ],
         );
     }
 }
@@ -137,23 +135,28 @@ fn longest_operator_wins_without_consuming_the_next_one() {
     check(
         "===>!!=<>=",
         &[
-            (EqEq, "=="),
-            (FatArrow, "=>"),
-            (Bang, "!"),
-            (BangEq, "!="),
-            (Less, "<"),
-            (GreaterEqual, ">="),
+            (Punctuation(EqEq), "=="),
+            (Punctuation(FatArrow), "=>"),
+            (Punctuation(Bang), "!"),
+            (Punctuation(BangEq), "!="),
+            (Punctuation(Less), "<"),
+            (Punctuation(GreaterEqual), ">="),
         ],
     );
     check(
         "! = < = = >",
         &[
-            (Bang, "!"),
-            (Eq, "="),
-            (Less, "<"),
-            (Eq, "="),
-            (Eq, "="),
-            (Greater, ">"),
+            (Punctuation(Bang), "!"),
+            (Whitespace, " "),
+            (Punctuation(Eq), "="),
+            (Whitespace, " "),
+            (Punctuation(Less), "<"),
+            (Whitespace, " "),
+            (Punctuation(Eq), "="),
+            (Whitespace, " "),
+            (Punctuation(Eq), "="),
+            (Whitespace, " "),
+            (Punctuation(Greater), ">"),
         ],
     );
 }
@@ -168,16 +171,27 @@ fn numbers_preserve_source_spelling_without_parsing_the_value() {
     }
     check(
         "-42+3.5",
-        &[(Minus, "-"), (Int, "42"), (Plus, "+"), (Float, "3.5")],
+        &[
+            (Punctuation(Minus), "-"),
+            (Int, "42"),
+            (Punctuation(Plus), "+"),
+            (Float, "3.5"),
+        ],
     );
 }
 
 #[test]
 fn decimal_point_requires_digits_on_both_sides() {
-    check("42.", &[(Int, "42"), (Dot, ".")]);
-    check(".5", &[(Dot, "."), (Int, "5")]);
-    check("1.2.3", &[(Float, "1.2"), (Dot, "."), (Int, "3")]);
-    check("1.value", &[(Int, "1"), (Dot, "."), (Identifier, "value")]);
+    check("42.", &[(Int, "42"), (Punctuation(Dot), ".")]);
+    check(".5", &[(Punctuation(Dot), "."), (Int, "5")]);
+    check(
+        "1.2.3",
+        &[(Float, "1.2"), (Punctuation(Dot), "."), (Int, "3")],
+    );
+    check(
+        "1.value",
+        &[(Int, "1"), (Punctuation(Dot), "."), (Identifier, "value")],
+    );
 }
 
 #[test]
@@ -185,10 +199,11 @@ fn quoted_text_includes_delimiters_and_preserves_utf8_byte_offsets() {
     check(
         "\"\"\"if != 1\" \"café 🦀\"+x",
         &[
-            (Str, "\"\""),
-            (Str, "\"if != 1\""),
-            (Str, "\"café 🦀\""),
-            (Plus, "+"),
+            (STRING, "\"\""),
+            (STRING, "\"if != 1\""),
+            (Whitespace, " "),
+            (STRING, "\"café 🦀\""),
+            (Punctuation(Plus), "+"),
             (Identifier, "x"),
         ],
     );
@@ -203,13 +218,13 @@ fn escaped_quotes_backslashes_and_unicode_stay_in_one_token() {
     ] {
         check(
             &format!("{literal}+1"),
-            &[(Str, literal), (Plus, "+"), (Int, "1")],
+            &[(STRING, literal), (Punctuation(Plus), "+"), (Int, "1")],
         );
     }
 }
 
 #[test]
-fn invalid_escapes_highlight_the_consumed_escape_on_utf8_boundaries() {
+fn invalid_escapes_are_preserved_for_the_parser() {
     for escape in [
         r"\q",
         r"\é",
@@ -221,61 +236,58 @@ fn invalid_escapes_highlight_the_consumed_escape_on_utf8_boundaries() {
         r"\u{0000000}",
         r"\u{12",
         r"\u",
-        "\\",
     ] {
-        let prefix = "\"café";
-        let src = format!("{prefix}{escape}");
-        let mut lexer = Lexer::new(&src);
-        let err = lexer.next_token().unwrap_err();
-        assert!(
-            matches!(err.kind, LexerError::InvalidEscapeSequence),
-            "{src:?}"
+        let literal = format!("\"café{escape}\"");
+        check(
+            &format!("{literal}x"),
+            &[(STRING, &literal), (Identifier, "x")],
         );
-        assert_eq!(err.span.range(), prefix.len()..src.len(), "{src:?}");
-        assert_eq!(lexer.text(err.span), escape);
-        assert_eq!(lexer.next_token().unwrap().kind, Eof);
     }
 }
 
 #[test]
-fn unterminated_string_reports_one_error_then_eof() {
-    for src in ["\"", "\"unfinished", "\"8 + true", "\"é"] {
-        let mut lexer = Lexer::new(src);
-        let error = lexer.next_token().unwrap_err();
-        assert!(
-            matches!(error.kind, LexerError::UnterminatedString),
-            "{src:?}: {error:?}"
-        );
-        assert_eq!(error.span.range(), 0..1, "{src:?}");
-        assert_eq!(error.span.text(src), "\"");
-        let eof = lexer.next_token().unwrap();
-        assert_eq!(eof.kind, Eof, "{src:?}");
-        assert_eq!(eof.span.range(), src.len()..src.len(), "{src:?}");
+fn unterminated_strings_consume_the_remainder_even_after_an_escape() {
+    for src in [
+        "\"",
+        "\"unfinished",
+        "\"8 + true",
+        "\"é",
+        "\"\\",
+        "\"a\\\"",
+        "\"\\🦀",
+    ] {
+        check(src, &[(UNTERMINATED, src)]);
     }
 }
 
 #[test]
-fn complete_function_preserves_spans_across_lines() {
+fn complete_function_preserves_every_byte_across_lines() {
     check(
         "module game.math\r\nfn positive(x: i32): bool => x>=0\n",
         &[
-            (Module, "module"),
+            (Identifier, "module"),
+            (Whitespace, " "),
             (Identifier, "game"),
-            (Dot, "."),
+            (Punctuation(Dot), "."),
             (Identifier, "math"),
             (Newline, "\r\n"),
-            (Fn, "fn"),
+            (Identifier, "fn"),
+            (Whitespace, " "),
             (Identifier, "positive"),
-            (LParen, "("),
+            (Punctuation(LParen), "("),
             (Identifier, "x"),
-            (Colon, ":"),
+            (Punctuation(Colon), ":"),
+            (Whitespace, " "),
             (Identifier, "i32"),
-            (RParen, ")"),
-            (Colon, ":"),
+            (Punctuation(RParen), ")"),
+            (Punctuation(Colon), ":"),
+            (Whitespace, " "),
             (Identifier, "bool"),
-            (FatArrow, "=>"),
+            (Whitespace, " "),
+            (Punctuation(FatArrow), "=>"),
+            (Whitespace, " "),
             (Identifier, "x"),
-            (GreaterEqual, ">="),
+            (Punctuation(GreaterEqual), ">="),
             (Int, "0"),
             (Newline, "\n"),
         ],
@@ -285,54 +297,31 @@ fn complete_function_preserves_spans_across_lines() {
 #[test]
 fn unsupported_characters_do_not_stall_the_lexer() {
     for invalid in ["@", "$", "é", "€", "🦀"] {
-        let src = format!("{invalid}x");
-        let mut lexer = Lexer::new(&src);
-        let error = lexer.next_token().unwrap_err();
-        assert!(
-            matches!(error.kind, LexerError::InvalidCharacter),
-            "{src:?}: {error:?}"
+        check(
+            &format!("{invalid}x"),
+            &[(Unknown, invalid), (Identifier, "x")],
         );
-        assert_eq!(error.span.range(), 0..invalid.len(), "{src:?}");
-        assert_eq!(error.span.text(&src), invalid);
-        let next = lexer.next_token().unwrap();
-        assert_eq!(next.kind, Identifier, "{src:?}");
-        assert_eq!(
-            next.span.range(),
-            invalid.len()..invalid.len() + 1,
-            "{src:?}"
-        );
-        assert_eq!(lexer.next_token().unwrap().kind, Eof, "{src:?}");
     }
 }
 
 #[test]
-fn successive_errors_keep_byte_offsets_after_multibyte_characters() {
-    let src = "x 🦀\r\n  \"unfinished";
-    let mut lexer = Lexer::new(src);
-    assert_eq!(lexer.next_token().unwrap().kind, Identifier);
-    let invalid = lexer.next_token().unwrap_err();
-    assert!(matches!(invalid.kind, LexerError::InvalidCharacter));
-    assert_eq!(invalid.span.range(), 2..6);
-    assert_eq!(lexer.next_token().unwrap().kind, Newline);
-    let string = lexer.next_token().unwrap_err();
-    assert!(matches!(string.kind, LexerError::UnterminatedString));
-    assert_eq!(string.span.range(), 10..11);
-    assert_eq!(string.span.text(src), "\"");
-    assert_eq!(lexer.next_token().unwrap().kind, Eof);
+fn malformed_input_keeps_byte_offsets_after_multibyte_characters() {
+    check(
+        "x 🦀\r\n  \"unfinished",
+        &[
+            (Identifier, "x"),
+            (Whitespace, " "),
+            (Unknown, "🦀"),
+            (Newline, "\r\n"),
+            (Whitespace, "  "),
+            (UNTERMINATED, "\"unfinished"),
+        ],
+    );
 }
 
 #[test]
-fn consecutive_invalid_characters_advance_one_scalar_at_a_time() {
-    let src = "é@🦀";
-    let mut lexer = Lexer::new(src);
-    for (offset, ch) in src.char_indices() {
-        let error = lexer.next_token().unwrap_err();
-        assert!(matches!(error.kind, LexerError::InvalidCharacter));
-        assert_eq!(error.span.range(), offset..offset + ch.len_utf8());
-    }
-    let eof = lexer.next_token().unwrap();
-    assert_eq!(eof.kind, Eof);
-    assert_eq!(eof.span.range(), src.len()..src.len());
+fn consecutive_unknown_characters_advance_one_scalar_at_a_time() {
+    check("é@🦀", &[(Unknown, "é"), (Unknown, "@"), (Unknown, "🦀")]);
 }
 
 #[test]

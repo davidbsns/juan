@@ -2,7 +2,7 @@ mod common;
 
 use common::run;
 use juan_lang::{Value, error::JuanError};
-use juan_lexer::tokens::TokenKind;
+use juan_lexer::Punctuation;
 use juan_parser::error::ParserError;
 use juan_vm::error::VMError;
 
@@ -70,7 +70,7 @@ fn unclosed_block_points_to_the_unmatched_opening_brace() {
         match common::parser_error(&source, source.len() - found.len(), found) {
             ParserError::UnclosedDelimiter {
                 opening,
-                expected: TokenKind::RBrace,
+                expected: Punctuation::RBrace,
             } => assert_eq!(opening.range(), offset..offset + 1),
             other => panic!("{source}: {other:?}"),
         }
@@ -80,12 +80,9 @@ fn unclosed_block_points_to_the_unmatched_opening_brace() {
 #[test]
 fn adjacent_expressions_require_a_newline() {
     let source = "module test\nfn main(): i32 { 1 2 }";
-    assert!(
-        matches!(common::parser_error(source, source.rfind('2').unwrap(), "2"),
-            ParserError::ExpectedOneOf {found: TokenKind::Int, expected}
-            if expected.contains(&TokenKind::Newline) && expected.contains(&TokenKind::RBrace)
-        )
-    );
+    let err = common::parser_error(source, source.rfind('2').unwrap(), "2");
+    assert!(matches!(err, ParserError::ExpectedOneOf { .. }));
+    assert_eq!(err.to_string(), "expected newline or `}`, found integer");
 }
 
 #[test]
@@ -93,9 +90,7 @@ fn missing_operand_reports_expected_expression() {
     let source = "module test\nfn main(): i32 { 1 + }";
     assert!(matches!(
         common::parser_error(source, source.find('}').unwrap(), "}"),
-        ParserError::ExpectedExpression {
-            found: TokenKind::RBrace
-        }
+        ParserError::ExpectedExpression { found } if found.to_string() == "`}`"
     ));
 }
 

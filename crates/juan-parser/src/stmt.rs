@@ -1,25 +1,25 @@
 use juan_ast::{ExprId, Stmt};
-use juan_lexer::tokens::TokenKind;
+use juan_lexer::Punctuation;
 use juan_span::Span;
 
-use crate::{ParseResult, Parser, error::ParserError};
+use crate::{ParseResult, Parser, error::ParserError, token::exp};
 
-impl Parser<'_> {
+impl Parser<'_, '_> {
     fn parse_var(&mut self) -> ParseResult<Stmt> {
         // This function should also be used for const
-        let let_token = self.expect(TokenKind::Let)?;
+        let let_token = self.expect(exp!(kw Let))?;
         let name = self.parse_ident()?;
 
-        let var_type = if self.eat(TokenKind::Colon)? {
+        let var_type = if self.eat(exp!(Colon))? {
             Some(self.parse_type()?)
         } else {
             None
         };
 
-        self.expect(TokenKind::Eq)?;
+        self.expect(exp!(Eq))?;
         self.skip_newlines()?;
 
-        if matches!(self.current_token.kind, TokenKind::Eof | TokenKind::RBrace) {
+        if self.check_one_of(&[exp!(Eof), exp!(RBrace)]) {
             return Err(self.error(ParserError::MissingInitializer));
         }
         let value = self.parse_expr(false)?;
@@ -36,9 +36,10 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_stmt(&mut self) -> ParseResult<Stmt> {
-        match self.current_token.kind {
-            TokenKind::Let => self.parse_var(),
-            _ => Ok(Stmt::ExprStmt(self.parse_expr(false)?)),
+        if self.check(exp!(kw Let)) {
+            self.parse_var()
+        } else {
+            Ok(Stmt::ExprStmt(self.parse_expr(false)?))
         }
     }
 
@@ -51,24 +52,17 @@ impl Parser<'_> {
         loop {
             self.skip_newlines()?;
 
-            self.check_delimiter(opening, TokenKind::RBrace)?;
+            self.check_delimiter(opening, Punctuation::RBrace)?;
 
-            if self.current_token.kind == TokenKind::RBrace {
+            if self.check(exp!(RBrace)) {
                 break;
             }
 
             statements.push(self.parse_stmt()?);
 
-            self.check_delimiter(opening, TokenKind::RBrace)?;
-            if !matches!(
-                self.current_token.kind,
-                TokenKind::Newline | TokenKind::RBrace
-            ) {
-                return Err(self.error(ParserError::ExpectedOneOf {
-                    expected: vec![TokenKind::RBrace, TokenKind::Newline],
-                    found: self.current_token.kind,
-                }));
-            }
+            self.check_delimiter(opening, Punctuation::RBrace)?;
+
+            self.expect_one_of(&[exp!(Newline)], &[exp!(RBrace)])?;
         }
 
         let tail = match statements.last() {

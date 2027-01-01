@@ -35,8 +35,11 @@ fn semantic_errors_block_check_and_bytecode_but_allow_ast_inspection() {
 fn tokens_show_ranges_kinds_and_escaped_text() {
     let text = dev(&["tokens", SAMPLE], true);
     assert!(text.lines().any(|line| line.starts_with("0..6")
-        && line.contains("Module")
+        && line.contains("Identifier")
         && line.ends_with("\"module\"")));
+    assert!(text.lines().any(|line| line.starts_with("6..7")
+        && line.contains("Whitespace")
+        && line.ends_with("\" \"")));
     assert!(text.contains("\\n"));
     assert!(text.contains("Eof"));
 }
@@ -96,5 +99,12 @@ fn usage_and_file_errors_exit_cleanly() {
     assert!(dev(&["--help"], true).contains("Usage"));
     assert!(dev(&["tokens", SAMPLE, "extra"], false).contains("Usage"));
     assert!(dev(&["check", "missing.juan"], false).contains("missing.juan"));
-    assert!(dev(&["tokens", "Cargo.toml"], false).contains("E0001"));
+}
+
+#[test]
+fn raw_tokens_show_invalid_characters_and_check_reports_them() {
+    let tokens = dev(&["tokens", "Cargo.toml"], true);
+    assert!(tokens.contains("Unknown"));
+    assert!(tokens.contains("Eof"));
+    assert!(dev(&["check", "Cargo.toml"], false).contains("E0001"));
 }

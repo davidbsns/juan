@@ -8,14 +8,13 @@ use std::{env, fs, process::ExitCode};
 
 use error::DevError;
 use juan_compiler::Compiler;
-use juan_lexer::Lexer;
 use juan_parser::Parser;
 use juan_sema::analyzer::Analyzer;
 use juan_span::Interner;
 
 const HELP: &str = "Usage: cargo dev <command> <file> [args...]
 
-  tokens                 Show byte ranges, token kinds and source text
+  tokens                 Show raw tokens, including whitespace, with byte ranges and text
   ast                    Print the parsed expression tree
   bytecode               Disassemble each compiled function
   check                  Check syntax and semantics without emitting bytecode
@@ -29,7 +28,10 @@ fn main() -> ExitCode {
             println!("{HELP}");
             ExitCode::SUCCESS
         }
-        ["tokens", file] => with_file(file, tokens::run),
+        ["tokens", file] => with_file(file, |input| {
+            tokens::print(input);
+            Ok(())
+        }),
         ["span", file, start, len] => with_file(file, |input| span::run(file, input, start, len)),
         ["ast", file] => with_file(file, |input| {
             let (parsed, interner) = parse(input)?;
@@ -59,9 +61,8 @@ fn main() -> ExitCode {
 }
 
 fn parse(input: &str) -> Result<(juan_ast::ParsedModule, Interner), DevError> {
-    let mut lexer = Lexer::new(input);
     let mut interner = Interner::new();
-    let parsed = Parser::new(&mut lexer, &mut interner)?.parse()?;
+    let parsed = Parser::new(input, &mut interner)?.parse()?;
     Ok((parsed, interner))
 }
 

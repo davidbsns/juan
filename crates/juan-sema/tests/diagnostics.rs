@@ -1,17 +1,12 @@
 use juan_diagnostics::error::SpannedError;
-use juan_lexer::Lexer;
 use juan_parser::Parser;
 use juan_sema::{analyzer::Analyzer, error::SemaError};
 use juan_span::Interner;
 
 #[track_caller]
 fn analyze_error(src: &str) -> SpannedError<SemaError> {
-    let mut lexer = Lexer::new(src);
     let mut interner = Interner::new();
-    let parsed = Parser::new(&mut lexer, &mut interner)
-        .unwrap()
-        .parse()
-        .unwrap();
+    let parsed = Parser::new(src, &mut interner).unwrap().parse().unwrap();
     Analyzer::new(&parsed, &mut interner)
         .analyze()
         .err()

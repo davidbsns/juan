@@ -8,11 +8,5 @@ authors.workspace = true
 readme.workspace = true
 rust-version.workspace = true
 
-[dependencies]
-phf.workspace = true
-thiserror.workspace = true
-juan-span.workspace = true
-juan-diagnostics.workspace = true
-
 [dev-dependencies]
 proptest.workspace = true

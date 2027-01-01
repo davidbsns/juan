@@ -2,7 +2,7 @@ mod common;
 
 use common::run;
 use juan_lang::{Value, error::JuanError};
-use juan_lexer::tokens::TokenKind;
+use juan_lexer::Punctuation;
 use juan_parser::error::ParserError;
 use juan_sema::error::SemaError;
 use juan_vm::error::VMError;
@@ -207,9 +207,7 @@ fn top_level_statement_requires_a_declaration() {
     let source = "module test\nlet x: i32 = 1";
     assert!(matches!(
         common::parser_error(source, source.find("let").unwrap(), "let"),
-        ParserError::ExpectedDeclaration {
-            found: TokenKind::Let
-        }
+        ParserError::ExpectedDeclaration { found } if found.to_string() == "`let`"
     ));
 }
 
@@ -227,7 +225,7 @@ fn missing_parenthesis_identifies_the_innermost_open_list_or_group() {
         match common::parser_error(&source, source.len() - found.len(), found) {
             ParserError::UnclosedDelimiter {
                 opening,
-                expected: TokenKind::RParen,
+                expected: Punctuation::RParen,
             } => {
                 let start = source.rfind('(').unwrap();
                 assert_eq!(opening.range(), start..start + 1);

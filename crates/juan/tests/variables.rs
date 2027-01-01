@@ -1,5 +1,4 @@
 use juan_lang::{Value, error::JuanError};
-use juan_lexer::tokens::TokenKind;
 use juan_parser::error::ParserError;
 use juan_sema::error::SemaError;
 use juan_vm::error::VMError;
@@ -146,25 +145,27 @@ fn reads_require_an_existing_binding() {
 
 #[test]
 fn malformed_declarations_report_the_unexpected_and_required_tokens() {
-    use TokenKind::{Colon, Eq, Identifier, If, Int, True};
-    for (body, text, found, required) in [
-        ("let : i32 = 1\n0", ":", Colon, Identifier),
-        ("let true: i32 = 1\n0", "true", True, Identifier),
-        ("let if: i32 = 1\n0", "if", If, Identifier),
-        ("let 123: i32 = 1\n0", "123", Int, Identifier),
-        ("let x: = 1\nx", "=", Eq, Identifier),
-        ("let x: i32 1\nx", "1", Int, Eq),
+    for (body, text, found) in [
+        ("let : i32 = 1\n0", ":", "`:`"),
+        ("let true: i32 = 1\n0", "true", "`true`"),
+        ("let if: i32 = 1\n0", "if", "`if`"),
+        ("let 123: i32 = 1\n0", "123", "integer"),
+        ("let x: = 1\nx", "=", "`=`"),
     ] {
         let source = format!("module test\nfn main(): i32 {{\n{body}\n}}");
         let offset = source.find(body).unwrap() + body.find(text).unwrap();
-        match common::parser_error(&source, offset, text) {
-            ParserError::ExpectedToken {
-                found: actual,
-                expected,
-            } => assert_eq!((actual, expected), (found, required), "{body}"),
-            other => panic!("{body}\nexpected token mismatch, got {other:?}"),
-        }
+        let err = common::parser_error(&source, offset, text);
+        assert!(matches!(err, ParserError::ExpectedIdentifier { .. }));
+        assert_eq!(
+            err.to_string(),
+            format!("expected identifier, found {found}")
+        );
     }
+
+    let source = "module test\nfn main(): i32 { let x: i32 1\nx }";
+    let err = common::parser_error(source, source.find('1').unwrap(), "1");
+    assert!(matches!(err, ParserError::ExpectedToken { .. }));
+    assert_eq!(err.to_string(), "expected `=`, found integer");
 }
 
 #[test]
@@ -181,9 +182,6 @@ fn adjacent_declarations_need_a_separator() {
     let source = "module test\nfn main(): i32 { let x: i32 = 1 let y: i32 = 2\ny }";
     assert!(matches!(
         common::parser_error(source, source.rfind("let").unwrap(), "let"),
-        ParserError::ExpectedOneOf {
-            found: TokenKind::Let,
-            ..
-        }
+        ParserError::ExpectedOneOf { found, .. } if found.to_string() == "`let`"
     ));
 }

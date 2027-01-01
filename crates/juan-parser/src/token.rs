@@ -1,10 +1,40 @@
-use juan_ast::Literal;
-use juan_lexer::tokens::{Token, TokenKind};
+use std::fmt::{self, Display, Formatter};
+
+use juan_diagnostics::error::SpannedError;
+use juan_lexer::Punctuation;
 use juan_span::{Ident, Span};
 
-use crate::{ParseResult, Parser, error::ParserError};
+use crate::{
+    ParseResult, Parser,
+    error::ParserError,
+    lexer::{
+        Keyword, KeywordKind,
+        token::{Token, TokenKind},
+    },
+};
 
-impl<'a> Parser<'a> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TokenDescription {
+    Token(TokenKind),
+    Keyword(Keyword),
+}
+
+impl From<Punctuation> for TokenDescription {
+    fn from(value: Punctuation) -> Self {
+        Self::Token(TokenKind::Punctuation(value))
+    }
+}
+
+impl Display for TokenDescription {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Token(kind) => kind.fmt(f),
+            Self::Keyword(kw) => write!(f, "`{}`", kw.as_str()),
+        }
+    }
+}
+
+impl<'src, 'i> Parser<'src, 'i> {
     pub(super) fn advance(&mut self) -> ParseResult<()> {
         self.current_token = self
             .lexer
@@ -14,30 +44,68 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
-    pub(super) fn expect(&mut self, kind: TokenKind) -> ParseResult<Token> {
-        let token = self.current_token.clone();
-        if token.kind != kind {
-            return Err(self.error(ParserError::ExpectedToken {
-                expected: kind,
-                found: token.kind,
-            }));
-        };
+    pub(super) fn check(&self, expected: TokenDescription) -> bool {
+        match expected {
+            TokenDescription::Token(kind) => self.current_token.kind == kind,
+            TokenDescription::Keyword(kw) => {
+                self.current_token.kind == TokenKind::Identifier(self.keywords.symbol(kw))
+            }
+        }
+    }
 
-        self.advance()?;
+    pub(super) fn check_one_of(&self, expected: &[TokenDescription]) -> bool {
+        expected.iter().any(|&e| self.check(e))
+    }
+
+    pub(super) fn eat(&mut self, expected: TokenDescription) -> ParseResult<bool> {
+        if self.check(expected) {
+            self.advance()?;
+            Ok(true)
+        } else {
+            Ok(false)
+        }
+    }
+
+    pub(super) fn expect(&mut self, expected: TokenDescription) -> ParseResult<Token> {
+        let token = self.current_token;
+
+        if !self.eat(expected)? {
+            return Err(SpannedError {
+                kind: ParserError::ExpectedToken {
+                    expected,
+                    found: self.found(),
+                },
+                span: token.span,
+            });
+        }
 
         Ok(token)
     }
 
-    pub(super) fn check_delimiter(&self, opening: Span, expected: TokenKind) -> ParseResult<()> {
-        let found = self.current_token.kind;
-        if found != expected
-            && matches!(
-                found,
-                TokenKind::Eof | TokenKind::RBrace | TokenKind::RParen
-            )
+    pub(super) fn expect_one_of(
+        &mut self,
+        edible: &[TokenDescription],
+        inedible: &[TokenDescription],
+    ) -> ParseResult<()> {
+        if self.check_one_of(edible) {
+            self.advance()?;
+        } else if !self.check_one_of(inedible) {
+            return Err(self.error(ParserError::ExpectedOneOf {
+                expected: edible.iter().chain(inedible).copied().collect(),
+                found: self.found(),
+            }));
+        }
+
+        Ok(())
+    }
+
+    pub(super) fn check_delimiter(&self, opening: Span, expected: Punctuation) -> ParseResult<()> {
+        if !self.check(expected.into())
+            && self.check_one_of(&[exp!(Eof), exp!(RBrace), exp!(RParen)])
         {
             return Err(self.error(ParserError::UnclosedDelimiter { opening, expected }));
         }
+
         Ok(())
     }
 
@@ -49,38 +117,64 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
-    pub(super) fn eat(&mut self, kind: TokenKind) -> ParseResult<bool> {
-        if self.current_token.kind != kind {
-            return Ok(false);
-        }
-
-        self.advance()?;
-        Ok(true)
-    }
-
-    pub(super) fn parse_literal_token(&self) -> ParseResult<Option<Literal>> {
-        let lit = match self.current_token.kind {
-            TokenKind::Int => {
-                let s = self.lexer.text(self.current_token.span);
-                let value: u128 = s
-                    .parse()
-                    .map_err(|_| self.error(ParserError::IntegerLiteralOverflow))?;
-
-                Literal::Int(value)
-            }
-            TokenKind::True => Literal::Bool(true),
-            TokenKind::False => Literal::Bool(false),
-
-            _ => return Ok(None),
+    fn current_ident(&self) -> Option<Ident> {
+        let token = self.current_token;
+        let TokenKind::Identifier(symbol) = token.kind else {
+            return None;
         };
 
-        Ok(Some(lit))
+        if let Some(keyword) = self.keywords.lookup(symbol)
+            && matches!(keyword.kind(), KeywordKind::Strict | KeywordKind::Reserved)
+        {
+            return None;
+        }
+
+        Some(Ident::new(symbol, token.span))
+    }
+
+    pub(super) fn check_ident(&self) -> bool {
+        self.current_ident().is_some()
     }
 
     pub(super) fn parse_ident(&mut self) -> ParseResult<Ident> {
-        let span = self.expect(TokenKind::Identifier)?.span;
-        let text = self.lexer.text(span);
+        let ident = self.current_ident().ok_or_else(|| {
+            self.error(ParserError::ExpectedIdentifier {
+                found: self.found(),
+            })
+        })?;
 
-        Ok(Ident::new(self.interner.intern(text), span))
+        self.advance()?;
+        Ok(ident)
+    }
+
+    pub(super) fn found(&self) -> TokenDescription {
+        let kind = self.current_token.kind;
+
+        if let TokenKind::Identifier(symbol) = kind
+            && let Some(keyword) = self.keywords.lookup(symbol)
+        {
+            return TokenDescription::Keyword(keyword);
+        }
+
+        TokenDescription::Token(kind)
     }
 }
+
+macro_rules! exp {
+    (kw $kw:ident) => {
+        $crate::token::TokenDescription::Keyword($crate::lexer::Keyword::$kw)
+    };
+    (Newline) => {
+        $crate::token::TokenDescription::Token($crate::lexer::token::TokenKind::Newline)
+    };
+    (Eof) => {
+        $crate::token::TokenDescription::Token($crate::lexer::token::TokenKind::Eof)
+    };
+    ($punct:ident) => {
+        $crate::token::TokenDescription::Token($crate::lexer::token::TokenKind::Punctuation(
+            ::juan_lexer::Punctuation::$punct,
+        ))
+    };
+}
+
+pub(crate) use exp;

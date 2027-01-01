@@ -1,16 +1,18 @@
 use juan_ast::{ParsedModule, SyntaxTree};
 use juan_diagnostics::error::SpannedError;
-use juan_lexer::{
-    Lexer,
-    tokens::{Token, TokenKind},
-};
 use juan_span::Interner;
 
-use crate::error::ParserError;
+use crate::{
+    error::ParserError,
+    lexer::{Keywords, Lexer, token::Token},
+    token::exp,
+};
 
 mod decl;
 pub mod error;
 mod expr;
+mod lexer;
+mod literal;
 mod op;
 mod stmt;
 mod token;
@@ -18,23 +20,26 @@ mod ty;
 
 type ParseResult<T> = Result<T, SpannedError<ParserError>>;
 
-pub struct Parser<'a> {
-    lexer: &'a mut Lexer<'a>,
-    interner: &'a mut Interner,
+pub struct Parser<'src, 'i> {
+    lexer: Lexer<'src, 'i>,
+    keywords: Keywords,
     current_token: Token,
     tree: SyntaxTree,
     in_parens: bool,
 }
 
-impl<'a> Parser<'a> {
-    pub fn new(lexer: &'a mut Lexer<'a>, interner: &'a mut Interner) -> ParseResult<Self> {
+impl<'src, 'i> Parser<'src, 'i> {
+    pub fn new(src: &'src str, interner: &'i mut Interner) -> ParseResult<Self> {
+        let keywords = Keywords::new(interner);
+        let mut lexer = Lexer::new(src, interner);
+
         let current_token = lexer
             .next_token()
             .map_err(|err| err.map(ParserError::Lexer))?;
 
         Ok(Self {
             lexer,
-            interner,
+            keywords,
             current_token,
             tree: SyntaxTree::new(),
             in_parens: false,
@@ -45,31 +50,18 @@ impl<'a> Parser<'a> {
         self.skip_newlines()?;
         let decl = self.parse_module()?;
 
-        // TODO: make .expect handle clean ergonomics with slices
-        if matches!(self.current_token.kind, TokenKind::Newline | TokenKind::Eof) {
-            self.advance()?;
-        } else {
-            return Err(self.error(ParserError::ExpectedOneOf {
-                expected: vec![TokenKind::Newline, TokenKind::Eof],
-                found: self.current_token.kind,
-            }));
-        }
+        self.expect_one_of(&[exp!(Newline)], &[exp!(Eof)])?;
 
         let mut functions = vec![];
 
         loop {
-            match self.current_token.kind {
-                TokenKind::Fn => {
-                    let decl = self.parse_function()?;
-                    functions.push(decl);
-                }
+            self.skip_newlines()?;
 
-                TokenKind::Newline => self.advance()?,
-
-                TokenKind::Eof => break,
-
-                found => return Err(self.error(ParserError::ExpectedDeclaration { found })),
+            if self.check(exp!(Eof)) {
+                break;
             }
+
+            functions.push(self.parse_declaration()?);
         }
 
         Ok(ParsedModule {

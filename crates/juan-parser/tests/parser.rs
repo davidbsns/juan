@@ -1,13 +1,12 @@
 use juan_ast::{BinaryOp, Expr, ExprId, Literal, ParsedModule, Stmt, SyntaxTree, UnaryOp};
 use juan_diagnostics::error::SpannedError;
-use juan_lexer::{Lexer, error::LexerError, tokens::TokenKind};
+use juan_lexer::Punctuation;
 use juan_parser::{Parser, error::ParserError};
 use juan_span::Interner;
 
 fn parse(src: &str) -> Result<ParsedModule, SpannedError<ParserError>> {
-    let mut lexer = Lexer::new(src);
     let mut interner = Interner::new();
-    Parser::new(&mut lexer, &mut interner)?.parse()
+    Parser::new(src, &mut interner)?.parse()
 }
 
 #[track_caller]
@@ -400,21 +399,25 @@ fn error_at(src: &str, offset: usize, text: &str) -> SpannedError<ParserError> {
 
 #[test]
 fn missing_module_or_path_component_reports_the_exact_token() {
-    use TokenKind::*;
-    for (src, text, expected, found) in [
-        ("", "", Module, Eof),
-        ("\r\nfn f() {}", "fn", Module, Fn),
-        ("module ", "", Identifier, Eof),
-        ("module a.", "", Identifier, Eof),
-        ("module a..b", ".", Identifier, Dot),
-        ("module a.true", "true", Identifier, True),
+    for (src, text, found) in [("", "", "end of file"), ("\r\nfn f() {}", "fn", "`fn`")] {
+        let err = error_at(src, src.rfind(text).unwrap(), text);
+        assert!(matches!(err.kind, ParserError::ExpectedToken { .. }));
+        assert_eq!(
+            err.kind.to_string(),
+            format!("expected `module`, found {found}")
+        );
+    }
+    for (src, text, found) in [
+        ("module ", "", "end of file"),
+        ("module a.", "", "end of file"),
+        ("module a..b", ".", "`.`"),
+        ("module a.true", "true", "`true`"),
     ] {
-        let offset = src.rfind(text).unwrap();
-        let err = error_at(src, offset, text);
-        assert!(
-            matches!(err.kind, ParserError::ExpectedToken { expected: e, found: f }
-            if (e, f) == (expected, found)),
-            "{src:?}: {err:?}"
+        let err = error_at(src, src.rfind(text).unwrap(), text);
+        assert!(matches!(err.kind, ParserError::ExpectedIdentifier { .. }));
+        assert_eq!(
+            err.kind.to_string(),
+            format!("expected identifier, found {found}")
         );
     }
 }
@@ -423,9 +426,10 @@ fn missing_module_or_path_component_reports_the_exact_token() {
 fn module_must_end_before_first_declaration() {
     let src = "module test fn f() {}";
     let err = error_at(src, src.find("fn").unwrap(), "fn");
-    assert!(
-        matches!(err.kind, ParserError::ExpectedOneOf {found:TokenKind::Fn, ref expected}
-        if expected.contains(&TokenKind::Newline) && expected.contains(&TokenKind::Eof))
+    assert!(matches!(err.kind, ParserError::ExpectedOneOf { .. }));
+    assert_eq!(
+        err.kind.to_string(),
+        "expected newline or end of file, found `fn`"
     );
     assert_eq!(err.into_diagnostic().code, Some("E0103"));
 }
@@ -437,30 +441,25 @@ fn missing_commas_in_parameters_and_arguments_point_to_next_item() {
         "module m\nfn f() => g(x y)",
     ] {
         let err = error_at(src, src.find('y').unwrap(), "y");
-        assert!(matches!(
-            err.kind,
-            ParserError::ExpectedToken {
-                expected: TokenKind::Comma,
-                found: TokenKind::Identifier
-            }
-        ));
+        assert!(matches!(err.kind, ParserError::ExpectedToken { .. }));
+        assert_eq!(err.kind.to_string(), "expected `,`, found identifier");
     }
 }
 
 #[test]
 fn missing_expression_reports_eof_or_unexpected_separator() {
     for (expr, text, found) in [
-        ("", "", TokenKind::Eof),
-        ("-", "", TokenKind::Eof),
-        ("a +", "", TokenKind::Eof),
-        ("a ==", "", TokenKind::Eof),
-        ("()", ")", TokenKind::RParen),
-        ("g(1,,2)", ",", TokenKind::Comma),
+        ("", "", "end of file"),
+        ("-", "", "end of file"),
+        ("a +", "", "end of file"),
+        ("a ==", "", "end of file"),
+        ("()", ")", "`)`"),
+        ("g(1,,2)", ",", "`,`"),
     ] {
         let src = format!("module m\nfn f() => {expr}");
         let err = error_at(&src, src.rfind(text).unwrap(), text);
         assert!(
-            matches!(err.kind,ParserError::ExpectedExpression{found: actual} if actual == found)
+            matches!(err.kind,ParserError::ExpectedExpression{found: actual} if actual.to_string() == found)
         );
     }
 }
@@ -479,9 +478,9 @@ fn oversized_integer_points_at_the_entire_literal() {
 #[test]
 fn mismatched_delimiters_label_both_the_opening_and_closing_locations() {
     for (src, open, found, expected) in [
-        ("module m\nfn f() { g((1 }", '(', "}", TokenKind::RParen),
-        ("module m\nfn f() { { 1 )", '{', ")", TokenKind::RBrace),
-        ("module m\nfn f(x: i32,\n", '(', "", TokenKind::RParen),
+        ("module m\nfn f() { g((1 }", '(', "}", Punctuation::RParen),
+        ("module m\nfn f() { { 1 )", '{', ")", Punctuation::RBrace),
+        ("module m\nfn f(x: i32,\n", '(', "", Punctuation::RParen),
     ] {
         let err = error_at(src, src.rfind(found).unwrap(), found);
         let ParserError::UnclosedDelimiter {
@@ -519,10 +518,7 @@ fn chained_comparison_labels_skip_the_entire_middle_operand() {
 fn first_and_later_lexer_errors_retain_their_utf8_span_and_code() {
     for src in ["\u{1f980}module m", "module m\r\nfn f() => 1 + \u{1f980}"] {
         let err = error_at(src, src.find('\u{1f980}').unwrap(), "\u{1f980}");
-        assert!(matches!(
-            err.kind,
-            ParserError::Lexer(LexerError::InvalidCharacter)
-        ));
+        assert!(matches!(err.kind, ParserError::Lexer(_)));
         let span = err.span;
         let d = err.into_diagnostic();
         assert_eq!(d.code, Some("E0001"));
@@ -535,10 +531,7 @@ fn first_and_later_lexer_errors_retain_their_utf8_span_and_code() {
 fn unterminated_string_keeps_the_opening_quote_as_its_label() {
     let src = "module m\nfn f() => \"oops";
     let err = error_at(src, src.find('"').unwrap(), "\"");
-    assert!(matches!(
-        err.kind,
-        ParserError::Lexer(LexerError::UnterminatedString)
-    ));
+    assert!(matches!(err.kind, ParserError::Lexer(_)));
     let d = err.into_diagnostic();
     assert_eq!(d.code, Some("E0002"));
     assert_eq!(d.labels[0].span.text(src), "\"");
