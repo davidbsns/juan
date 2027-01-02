@@ -1,5 +1,6 @@
 use juan_ast::{BinaryOp, UnaryOp};
-use juan_bytecode::Instruction;
+use juan_bytecode::{Instruction, for_each_value_type};
+use juan_types::IntType;
 
 pub fn binary_instruction(op: BinaryOp) -> Instruction {
     match op {
@@ -23,3 +24,27 @@ pub fn unary_instruction(op: UnaryOp) -> Instruction {
         UnaryOp::Not => Instruction::Not {},
     }
 }
+
+macro_rules! define_integer_instructions {
+    (
+        integers { $( $int:ident => $ty:ty, $op:ident; )* }
+        $($rest:tt)*
+    ) => {
+        pub fn integer_instruction(bits: u128, ty: IntType) -> Option<Instruction> {
+            match ty {
+                $(
+                    IntType::$int => Some(Instruction::$op {
+                        value: bits as $ty,
+                    }),
+                )*
+                _ => None,
+            }
+        }
+
+        pub fn supports_integer(ty: IntType) -> bool {
+            matches!(ty, $( IntType::$int )|*)
+        }
+    };
+}
+
+for_each_value_type!(define_integer_instructions);

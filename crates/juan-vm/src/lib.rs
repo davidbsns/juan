@@ -1,10 +1,15 @@
 use std::collections::HashMap;
 
 use index_vec::IndexVec;
-use juan_bytecode::{Chunk, CompiledModule, Opcode};
-use juan_types::{FunctionId, IntType, ModuleId, TypeKind};
+use juan_bytecode::{Chunk, CompiledModule, Instruction, Opcode};
+use juan_types::{FunctionId, ModuleId};
 
-use crate::{call_frame::CallFrame, error::VMError, value::Value};
+use crate::{
+    call_frame::CallFrame,
+    error::VMError,
+    stack::Stack,
+    value::{Value, push_instruction},
+};
 
 pub struct VM {
     modules: IndexVec<ModuleId, CompiledModule>,
@@ -13,6 +18,8 @@ pub struct VM {
 
 mod call_frame;
 pub mod error;
+mod operations;
+mod stack;
 pub mod value;
 
 impl Default for VM {
@@ -84,13 +91,10 @@ impl VM {
             });
         }
 
-        let mut stack = Vec::new();
+        let mut stack = Stack::new();
         let mut call_frames: Vec<CallFrame> = Vec::new();
 
-        let target_len = function.local_count as usize;
-        if stack.len() < target_len {
-            stack.resize(target_len, Value::Unit);
-        }
+        stack.ensure_len(function.local_count as usize);
 
         call_frames.push(CallFrame {
             module_id: *module_id,
@@ -100,56 +104,52 @@ impl VM {
         });
 
         while let Some(call_frame) = call_frames.last_mut() {
-            let chunk = self.get_chunk(call_frame.function_id, call_frame.module_id)?;
+            let bytes = self
+                .get_chunk(call_frame.function_id, call_frame.module_id)?
+                .bytes();
 
-            let bytes = chunk.bytes();
+            let mut remaining = bytes
+                .get(call_frame.ip..)
+                .ok_or(VMError::UnexpectedEndOfBytecode(call_frame.ip))?;
 
-            if call_frame.ip >= bytes.len() {
-                return Err(VMError::UnexpectedEndOfBytecode(call_frame.ip));
-            }
+            let instruction =
+                Instruction::decode(&mut remaining).map_err(|source| VMError::Instruction {
+                    offset: call_frame.ip,
+                    source,
+                })?;
 
-            let byte = bytes[call_frame.ip];
-            call_frame.ip += 1;
+            call_frame.ip = bytes.len() - remaining.len();
 
-            match Opcode::try_from(byte) {
-                Ok(Opcode::PushInt) => {
-                    let num = self.read_i32(&mut call_frame.ip, bytes)?;
-                    stack.push(Value::I32(num));
+            match instruction {
+                inst @ push_instruction!() => {
+                    stack.push(Value::from_push(inst).unwrap());
                 }
 
-                Ok(Opcode::PushBool) => {
-                    let b = self.read_u8(&mut call_frame.ip, bytes)?;
-                    stack.push(Value::Bool(b != 0))
-                }
-
-                // TODO: clean this up (im too sleepy)
-                Ok(Opcode::Jump) => {
-                    let target = self.read_u32(&mut call_frame.ip, bytes)?;
+                Instruction::Jump { target } => {
                     self.jump(&mut call_frame.ip, target, bytes.len())?;
                 }
 
-                Ok(Opcode::JumpIfFalse) => {
-                    let target = self.read_u32(&mut call_frame.ip, bytes)?;
-                    if !self.pop_bool(&mut stack)? {
+                Instruction::JumpIfFalse { target } => {
+                    if !stack.pop_bool()? {
                         self.jump(&mut call_frame.ip, target, bytes.len())?;
                     }
                 }
 
-                Ok(Opcode::JumpIfTrue) => {
-                    let target = self.read_u32(&mut call_frame.ip, bytes)?;
-                    if self.pop_bool(&mut stack)? {
+                Instruction::JumpIfTrue { target } => {
+                    if stack.pop_bool()? {
                         self.jump(&mut call_frame.ip, target, bytes.len())?;
                     }
                 }
 
-                Ok(Opcode::Call) => {
-                    let func_id = self.read_u32(&mut call_frame.ip, bytes)?;
-                    let func_id = FunctionId::from_raw(func_id);
-                    let arg_count = self.read_u32(&mut call_frame.ip, bytes)?;
+                Instruction::Call {
+                    function,
+                    arguments,
+                } => {
+                    let func_id = FunctionId::from_raw(function);
 
                     let stack_base = stack
                         .len()
-                        .checked_sub(arg_count as usize)
+                        .checked_sub(arguments as usize)
                         .ok_or(VMError::StackUnderflow)?;
 
                     let module_id = call_frame.module_id;
@@ -164,17 +164,14 @@ impl VM {
 
                     let expected = function.signature.parameter_types.len() as u32;
 
-                    if arg_count != expected {
+                    if arguments != expected {
                         return Err(VMError::ArityMismatch {
                             expected,
-                            got: arg_count,
+                            got: arguments,
                         });
                     }
 
-                    let target_len = stack_base + function.local_count as usize;
-                    if stack.len() < target_len {
-                        stack.resize(target_len, Value::Unit);
-                    }
+                    stack.ensure_len(stack_base + function.local_count as usize);
 
                     call_frames.push(CallFrame {
                         module_id,
@@ -184,93 +181,55 @@ impl VM {
                     });
                 }
 
-                Ok(Opcode::LoadLocal) => {
-                    let id = self.read_u32(&mut call_frame.ip, bytes)?;
-                    let pos = call_frame.stack_base + id as usize;
-                    let value = stack.get(pos).ok_or(VMError::InvalidSlot(pos))?;
+                Instruction::LoadLocal { slot } => {
+                    let pos = call_frame.stack_base + slot as usize;
+                    let value = stack.load(pos)?;
 
-                    stack.push(*value);
+                    stack.push(value);
                 }
 
-                Ok(Opcode::StoreLocal) => {
-                    let id = self.read_u32(&mut call_frame.ip, bytes)?;
-                    let pos = call_frame.stack_base + id as usize;
-                    let value = stack.pop().ok_or(VMError::StackUnderflow)?;
-                    let slot = stack.get_mut(pos).ok_or(VMError::InvalidSlot(pos))?;
+                Instruction::StoreLocal { slot } => {
+                    let pos = call_frame.stack_base + slot as usize;
+                    let value = stack.pop()?;
 
-                    *slot = value;
+                    stack.store(pos, value)?;
                 }
 
-                Ok(Opcode::Pop) => {
-                    stack.pop().ok_or(VMError::StackUnderflow)?;
+                Instruction::Pop {} => {
+                    stack.pop()?;
                 }
 
-                Ok(Opcode::PushUnit) => {
-                    stack.push(Value::Unit);
+                Instruction::Neg {} => {
+                    let operand = stack.pop()?;
+                    stack.push(operand.negate()?);
                 }
 
-                Ok(Opcode::Neg) => {
-                    let operand = self.pop_i32(&mut stack)?;
-
-                    match operand.checked_neg() {
-                        Some(i) => stack.push(Value::I32(i)),
-                        None => {
-                            return Err(VMError::UnaryIntegerOverflow {
-                                operand,
-                                op_char: '-',
-                            });
-                        }
-                    }
-                }
-
-                Ok(Opcode::Not) => {
-                    let operand = self.pop_bool(&mut stack)?;
+                Instruction::Not {} => {
+                    let operand = stack.pop_bool()?;
                     stack.push(Value::Bool(!operand));
                 }
 
-                Ok(op @ (Opcode::Add | Opcode::Sub | Opcode::Mul | Opcode::Div | Opcode::Rem)) => {
-                    let rhs = self.pop_i32(&mut stack)?;
-                    let lhs = self.pop_i32(&mut stack)?;
-
-                    let (op_char, res) = match op {
-                        Opcode::Add => ('+', lhs.checked_add(rhs)),
-                        Opcode::Sub => ('-', lhs.checked_sub(rhs)),
-                        Opcode::Mul => ('*', lhs.checked_mul(rhs)),
-                        Opcode::Rem => {
-                            if rhs == 0 {
-                                return Err(VMError::RemainderByZero);
-                            }
-
-                            ('%', lhs.checked_rem(rhs))
-                        }
-                        Opcode::Div => {
-                            if rhs == 0 {
-                                return Err(VMError::DivisionByZero);
-                            }
-
-                            ('/', lhs.checked_div(rhs))
-                        }
-                        _ => unreachable!(),
-                    };
-
-                    match res {
-                        Some(a) => stack.push(Value::I32(a)),
-                        None => return Err(VMError::IntegerOverflow { lhs, rhs, op_char }),
-                    }
+                inst @ (Instruction::Add {}
+                | Instruction::Sub {}
+                | Instruction::Mul {}
+                | Instruction::Div {}
+                | Instruction::Rem {}) => {
+                    let (lhs, rhs) = stack.pop_pair()?;
+                    stack.push(lhs.arithmetic(inst.opcode(), rhs)?);
                 }
 
-                Ok(op @ (Opcode::Eq | Opcode::Ne)) => {
-                    let rhs = stack.pop().ok_or(VMError::StackUnderflow)?;
-                    let equal = match rhs {
-                        Value::I32(b) => self.pop_i32(&mut stack)? == b,
-                        Value::Bool(b) => self.pop_bool(&mut stack)? == b,
-                        Value::Unit => {
-                            return Err(VMError::InvalidOperandType {
-                                got: TypeKind::Unit,
-                                expected: TypeKind::Int(IntType::I32),
-                            });
-                        }
-                    };
+                inst @ (Instruction::Eq {} | Instruction::Ne {}) => {
+                    let (lhs, rhs) = stack.pop_pair()?;
+
+                    if lhs.kind() != rhs.kind() {
+                        return Err(VMError::InvalidOperandType {
+                            expected: rhs.kind(),
+                            got: lhs.kind(),
+                        });
+                    }
+
+                    let equal = lhs == rhs;
+                    let op = inst.opcode();
 
                     let result = match op {
                         Opcode::Eq => equal,
@@ -281,30 +240,17 @@ impl VM {
                     stack.push(Value::Bool(result));
                 }
 
-                Ok(op @ (Opcode::Ge | Opcode::Gt | Opcode::Le | Opcode::Lt)) => {
-                    let rhs = self.pop_i32(&mut stack)?;
-                    let lhs = self.pop_i32(&mut stack)?;
-
-                    let res = match op {
-                        Opcode::Gt => lhs > rhs,
-                        Opcode::Ge => lhs >= rhs,
-                        Opcode::Lt => lhs < rhs,
-                        Opcode::Le => lhs <= rhs,
-                        _ => unreachable!(),
-                    };
-
-                    stack.push(Value::Bool(res))
+                inst @ (Instruction::Ge {}
+                | Instruction::Gt {}
+                | Instruction::Le {}
+                | Instruction::Lt {}) => {
+                    let (lhs, rhs) = stack.pop_pair()?;
+                    stack.push(Value::Bool(lhs.compare(inst.opcode(), rhs)?));
                 }
 
-                Ok(Opcode::Return) => {
+                Instruction::Return {} => {
                     let frame = call_frames.pop().ok_or(VMError::CallFrameUnderflow)?;
-
-                    if stack.len() <= frame.stack_base {
-                        return Err(VMError::StackUnderflow);
-                    }
-
-                    let value = stack.pop().ok_or(VMError::StackUnderflow)?;
-                    stack.truncate(frame.stack_base);
+                    let value = stack.pop_frame(frame.stack_base)?;
 
                     if call_frames.is_empty() {
                         return Ok(value);
@@ -312,8 +258,6 @@ impl VM {
 
                     stack.push(value);
                 }
-
-                Err(e) => return Err(VMError::TryFromPrimitiveOpcode(e)),
             }
         }
 
@@ -322,52 +266,6 @@ impl VM {
 }
 
 impl VM {
-    fn fetch_4_bytes(&self, ip: &mut usize, bytes: &[u8]) -> Result<[u8; 4], VMError> {
-        let Some(slice) = bytes.get(*ip..*ip + 4) else {
-            return Err(VMError::UnexpectedEndOfBytecode(*ip));
-        };
-
-        *ip += 4;
-        Ok(slice.try_into()?)
-    }
-
-    fn read_u32(&self, ip: &mut usize, bytes: &[u8]) -> Result<u32, VMError> {
-        Ok(u32::from_le_bytes(self.fetch_4_bytes(ip, bytes)?))
-    }
-
-    fn read_i32(&self, ip: &mut usize, bytes: &[u8]) -> Result<i32, VMError> {
-        Ok(i32::from_le_bytes(self.fetch_4_bytes(ip, bytes)?))
-    }
-
-    fn read_u8(&self, ip: &mut usize, bytes: &[u8]) -> Result<u8, VMError> {
-        let Some(slice) = bytes.get(*ip) else {
-            return Err(VMError::UnexpectedEndOfBytecode(*ip));
-        };
-
-        *ip += 1;
-        Ok(*slice)
-    }
-
-    fn pop_i32(&self, stack: &mut Vec<Value>) -> Result<i32, VMError> {
-        match stack.pop().ok_or(VMError::StackUnderflow)? {
-            Value::I32(i) => Ok(i),
-            invalid => Err(VMError::InvalidOperandType {
-                got: invalid.kind(),
-                expected: TypeKind::Int(IntType::I32),
-            }),
-        }
-    }
-
-    fn pop_bool(&self, stack: &mut Vec<Value>) -> Result<bool, VMError> {
-        match stack.pop().ok_or(VMError::StackUnderflow)? {
-            Value::Bool(b) => Ok(b),
-            invalid => Err(VMError::InvalidOperandType {
-                got: invalid.kind(),
-                expected: TypeKind::Bool,
-            }),
-        }
-    }
-
     fn get_chunk(&self, func_id: FunctionId, module_id: ModuleId) -> Result<&Chunk, VMError> {
         Ok(&self
             .modules

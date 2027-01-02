@@ -28,7 +28,7 @@ pub struct CompiledModule {
 }
 
 const MAGIC: &[u8; 4] = b"JUAN";
-const FORMAT_VERSION: u16 = 2;
+const FORMAT_VERSION: u16 = 3;
 
 impl CompiledModule {
     pub fn to_bytes(&self) -> Result<Vec<u8>, EncodeError> {

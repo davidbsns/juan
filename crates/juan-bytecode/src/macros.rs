@@ -100,4 +100,28 @@ macro_rules! define_opcodes {
     };
 }
 
+#[macro_export]
+macro_rules! for_each_value_type {
+    ($callback:ident) => {
+        $callback! {
+            integers {
+                I8 => i8, PushI8;
+                I16 => i16, PushI16;
+                I32 => i32, PushI32;
+                I64 => i64, PushI64;
+                U8 => u8, PushU8;
+                U16 => u16, PushU16;
+                U32 => u32, PushU32;
+                U64 => u64, PushU64;
+            }
+            floats {
+            }
+            other {
+                Bool(bool) => PushBool;
+                Unit => PushUnit;
+            }
+        }
+    };
+}
+
 pub(crate) use define_opcodes;

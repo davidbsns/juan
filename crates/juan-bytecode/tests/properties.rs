@@ -4,13 +4,20 @@ use proptest::prelude::*;
 proptest! {
     #[test]
     fn instruction_stream_round_trips_without_consuming_the_suffix(
-        value in any::<i32>(),
+        value in any::<u64>(),
         function in any::<u32>(),
         arguments in any::<u32>(),
         suffix in prop::collection::vec(any::<u8>(), 0..32),
     ) {
         let stream = [
-            Instruction::PushInt { value },
+            Instruction::PushI8 { value: value as i8 },
+            Instruction::PushI16 { value: value as i16 },
+            Instruction::PushI32 { value: value as i32 },
+            Instruction::PushI64 { value: value as i64 },
+            Instruction::PushU8 { value: value as u8 },
+            Instruction::PushU16 { value: value as u16 },
+            Instruction::PushU32 { value: value as u32 },
+            Instruction::PushU64 { value },
             Instruction::Call { function, arguments },
             Instruction::Return {},
         ];

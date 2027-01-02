@@ -6,9 +6,16 @@ use juan_bytecode::{
 };
 use juan_types::{FunctionId, FunctionSignature, TypeId, TypeKind};
 
-// Version 1 wire order. Keep independent of the generated opcode discriminants.
-const INSTRUCTIONS: [Instruction; 24] = [
-    PushInt { value: -42 },
+// Version 3 wire order. Keep independent of the generated opcode discriminants.
+const INSTRUCTIONS: [Instruction; 31] = [
+    PushI8 { value: i8::MIN },
+    PushI16 { value: i16::MIN },
+    PushI32 { value: -42 },
+    PushI64 { value: i64::MIN },
+    PushU8 { value: u8::MAX },
+    PushU16 { value: u16::MAX },
+    PushU32 { value: u32::MAX },
+    PushU64 { value: u64::MAX },
     PushUnit {},
     PushBool { value: 1 },
     LoadLocal { slot: 256 },
@@ -98,7 +105,7 @@ fn invalid_opcode_preserves_the_offending_byte() {
 }
 
 #[test]
-fn signed_operands_use_four_little_endian_bytes() {
+fn i32_operands_use_four_little_endian_bytes() {
     for (value, bytes) in [
         (i32::MIN, [0, 0, 0, 0x80]),
         (-2, [0xfe, 0xff, 0xff, 0xff]),
@@ -107,7 +114,7 @@ fn signed_operands_use_four_little_endian_bytes() {
         (i32::MAX, [0xff, 0xff, 0xff, 0x7f]),
     ] {
         let mut chunk = Chunk::new();
-        chunk.emit(PushInt { value });
+        chunk.emit(PushI32 { value });
         assert_eq!(&chunk.bytes()[1..], bytes, "{value}");
     }
 }
@@ -272,9 +279,9 @@ fn module(names: &[&str]) -> CompiledModule {
 }
 
 #[test]
-fn version_two_header_precedes_the_postcard_payload() {
+fn version_three_header_precedes_the_postcard_payload() {
     let bytes = module(&[]).to_bytes().unwrap();
-    assert_eq!(&bytes[..6], b"JUAN\x02\x00");
+    assert_eq!(&bytes[..6], b"JUAN\x03\x00");
     let payload: CompiledModule = postcard::from_bytes(&bytes[6..]).unwrap();
     assert_eq!(payload.name, "m");
     assert!(payload.functions.is_empty());
@@ -298,7 +305,7 @@ fn serialization_preserves_patched_targets_and_multibyte_local_counts() {
     let mut original = module(&["test"]);
     let mut chunk = Chunk::new();
     let target = chunk.emit_jump(JumpKind::Always);
-    chunk.emit(PushInt { value: -1 });
+    chunk.emit(PushI32 { value: -1 });
     chunk.patch_jump(target, chunk.bytes().len() as u32);
     chunk.emit(PushUnit {});
     chunk.emit(Return {});
@@ -316,6 +323,7 @@ fn wrong_version_is_rejected_before_reading_the_payload() {
     for (bytes, expected) in [
         (b"JUAN\x00\x00", 0),
         (b"JUAN\x01\x00", 1),
+        (b"JUAN\x02\x00", 2),
         (b"JUAN\x00\x01", 256),
         (b"JUAN\xff\xff", u16::MAX),
     ] {
@@ -327,9 +335,9 @@ fn wrong_version_is_rejected_before_reading_the_payload() {
 #[test]
 fn malformed_payloads_are_distinct_from_header_errors() {
     for bytes in [
-        &b"JUAN\x02\x00\x01\xff\x00"[..], // Invalid UTF-8 in the module name.
-        &b"JUAN\x02\x00\x80"[..],         // Incomplete length varint.
-        &b"JUAN\x02\x00\x00\x01"[..],     // One declared function, none encoded.
+        &b"JUAN\x03\x00\x01\xff\x00"[..], // Invalid UTF-8 in the module name.
+        &b"JUAN\x03\x00\x80"[..],         // Incomplete length varint.
+        &b"JUAN\x03\x00\x00\x01"[..],     // One declared function, none encoded.
     ] {
         assert!(
             matches!(

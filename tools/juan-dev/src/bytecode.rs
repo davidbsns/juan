@@ -38,7 +38,14 @@ fn decode(bytes: &mut &[u8], module: &CompiledModule) -> Option<(juan_bytecode::
     use Instruction::*;
     let instruction = Instruction::decode(bytes).ok()?;
     let operands = match instruction {
-        PushInt { value } => value.to_string(),
+        PushI8 { value } => value.to_string(),
+        PushI16 { value } => value.to_string(),
+        PushI32 { value } => value.to_string(),
+        PushI64 { value } => value.to_string(),
+        PushU8 { value } => value.to_string(),
+        PushU16 { value } => value.to_string(),
+        PushU32 { value } => value.to_string(),
+        PushU64 { value } => value.to_string(),
         PushBool { value } => (value != 0).to_string(),
         LoadLocal { slot } | StoreLocal { slot } => format!("slot {slot}"),
         Jump { target } | JumpIfTrue { target } | JumpIfFalse { target } => {

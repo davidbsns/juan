@@ -1,35 +1,51 @@
-use crate::macros::define_opcodes;
+use crate::{for_each_value_type, macros::define_opcodes};
 
-define_opcodes! {
-    PushInt(value: i32),
-    PushUnit(),
-    PushBool(value: u8),
+macro_rules! define_instructions {
+    (
+        integers {
+            $( $int:ident => $int_ty:ty, $int_op:ident; )*
+        }
+        floats {
+            $( $float:ident => $float_ty:ty, $float_op:ident; )*
+        }
+        other $other:tt
+    ) => {
+        define_opcodes! {
+            $( $int_op(value: $int_ty), )*
+            $( $float_op(value: $float_ty), )*
 
-    LoadLocal(slot: u32),
-    StoreLocal(slot: u32),
+            PushUnit(),
+            PushBool(value: u8),
 
-    Add(),
-    Sub(),
-    Mul(),
-    Div(),
-    Rem(),
-    Neg(),
-    Not(),
+            LoadLocal(slot: u32),
+            StoreLocal(slot: u32),
 
-    Eq(),
-    Ne(),
-    Ge(),
-    Gt(),
-    Le(),
-    Lt(),
+            Add(),
+            Sub(),
+            Mul(),
+            Div(),
+            Rem(),
+            Neg(),
+            Not(),
 
-    Pop(),
+            Eq(),
+            Ne(),
+            Ge(),
+            Gt(),
+            Le(),
+            Lt(),
 
-    Call(function: u32, arguments: u32),
+            Pop(),
 
-    Jump(target: u32),
-    JumpIfTrue(target: u32),
-    JumpIfFalse(target: u32),
+            Call(function: u32, arguments: u32),
 
-    Return(),
+            Jump(target: u32),
+            JumpIfTrue(target: u32),
+            JumpIfFalse(target: u32),
+
+            Return(),
+        }
+    };
 }
+
+for_each_value_type!(define_instructions);

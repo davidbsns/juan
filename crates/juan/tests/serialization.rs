@@ -22,6 +22,27 @@ fn round_trip(source: &str) -> CompiledModule {
 }
 
 #[test]
+fn decoded_wide_constants_keep_their_high_bits_and_signedness() {
+    let module = round_trip(
+        "module test
+        fn minimum(): i64 => -9223372036854775808
+        fn maximum(): u64 => 18446744073709551615
+        fn ordered(): bool => maximum() > 9223372036854775807",
+    );
+    let mut vm = VM::new();
+    vm.load(module).unwrap();
+    assert_eq!(
+        vm.call("test.minimum".into()).unwrap(),
+        Value::I64(i64::MIN)
+    );
+    assert_eq!(
+        vm.call("test.maximum".into()).unwrap(),
+        Value::U64(u64::MAX)
+    );
+    assert_eq!(vm.call("test.ordered".into()).unwrap(), Value::Bool(true));
+}
+
+#[test]
 fn decoded_functions_keep_their_order_names_slots_and_instructions() {
     let original = compile(SOURCE).unwrap();
     let decoded = CompiledModule::from_bytes(&original.to_bytes().unwrap()).unwrap();

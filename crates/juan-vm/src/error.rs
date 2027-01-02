@@ -1,9 +1,11 @@
 use std::array::TryFromSliceError;
 
-use juan_bytecode::Opcode;
+use juan_bytecode::{Opcode, error::InstructionError};
 use juan_types::{FunctionId, ModuleId, TypeKind};
 use num_enum::TryFromPrimitiveError;
 use thiserror::Error;
+
+use crate::value::Value;
 
 #[derive(Debug, Error)]
 pub enum VMError {
@@ -44,10 +46,17 @@ pub enum VMError {
     InvalidSlot(usize),
 
     #[error("integer overflow: {lhs} {op_char} {rhs}")]
-    IntegerOverflow { lhs: i32, op_char: char, rhs: i32 },
+    IntegerOverflow {
+        lhs: Value,
+        op_char: char,
+        rhs: Value,
+    },
 
     #[error("integer overflow: {op_char}{operand}")]
-    UnaryIntegerOverflow { op_char: char, operand: i32 },
+    UnaryIntegerOverflow { op_char: char, operand: Value },
+
+    #[error("cannot negate value of type `{0}`")]
+    InvalidNegation(TypeKind),
 
     #[error("unexpected end of bytecode at offset {0}")]
     UnexpectedEndOfBytecode(usize),
@@ -63,4 +72,11 @@ pub enum VMError {
 
     #[error("try from primitive opcode error: {0}")]
     TryFromPrimitiveOpcode(#[from] TryFromPrimitiveError<Opcode>),
+
+    #[error("invalid instruction at offset {offset}: {source}")]
+    Instruction {
+        offset: usize,
+        #[source]
+        source: InstructionError,
+    },
 }

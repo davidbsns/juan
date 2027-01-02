@@ -145,7 +145,7 @@ fn negative_constants_are_emitted_as_signed_bits_without_neg() {
     for value in [-256, i32::MIN] {
         let module = compile(&format!("module m\nfn f(): i32 => {value}"));
         let mut code = Code(module.functions[0].chunk.bytes());
-        code.op(Opcode::PushInt);
+        code.op(Opcode::PushI32);
         code.word(value as u32);
         code.finish();
     }
@@ -155,7 +155,7 @@ fn negative_constants_are_emitted_as_signed_bits_without_neg() {
 fn discarded_literal_needs_no_stack_operations() {
     let module = compile("module m\nfn f(): i32 { 9\nlet x: i32 = 11\nx }");
     let mut code = Code(module.functions[0].chunk.bytes());
-    code.op(Opcode::PushInt);
+    code.op(Opcode::PushI32);
     code.word(11);
     code.op(Opcode::StoreLocal);
     code.word(0);
@@ -171,7 +171,7 @@ fn empty_block_and_declaration_tail_produce_unit() {
     empty.op(Opcode::PushUnit);
     empty.finish();
     let mut decl = Code(module.functions[1].chunk.bytes());
-    decl.op(Opcode::PushInt);
+    decl.op(Opcode::PushI32);
     decl.word(1);
     decl.op(Opcode::StoreLocal);
     decl.word(0);
@@ -199,7 +199,7 @@ fn forward_call_encodes_callee_id_before_argument_count() {
     let module = compile("module m\nfn f(): i32 => sub(8, 3)\nfn sub(x: i32, y: i32): i32 => x-y");
     let mut code = Code(module.functions[0].chunk.bytes());
     for value in [8, 3] {
-        code.op(Opcode::PushInt);
+        code.op(Opcode::PushI32);
         code.word(value);
     }
     code.op(Opcode::Call);
@@ -237,13 +237,13 @@ fn branch_targets_point_to_both_arms_and_the_shared_join() {
     code.op(Jump);
     code.word(30);
     for value in [2, 3] {
-        code.op(PushInt);
+        code.op(PushI32);
         code.word(value);
         code.local(StoreLocal, 1);
         code.op(Jump);
         code.word(45);
     }
-    code.op(PushInt);
+    code.op(PushI32);
     code.word(1);
     code.local(LoadLocal, 1);
     code.op(Add);

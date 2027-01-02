@@ -99,6 +99,18 @@ fn ir_shows_signed_minimum_and_unsigned_maximum_before_bytecode_selection() {
 }
 
 #[test]
+fn disassembly_keeps_integer_width_and_signedness() {
+    let code = dev(&["bytecode", "tests/integers.juan"], true);
+    for (op, value) in [("PushI8", "-128"), ("PushI8", "127"), ("PushU8", "255")] {
+        assert!(
+            code.lines()
+                .any(|line| line.split_whitespace().skip(1).eq([op, value])),
+            "{code}"
+        );
+    }
+}
+
+#[test]
 fn disassembly_resolves_calls_and_jumps() {
     let code = dev(&["bytecode", SAMPLE], true);
     for part in [

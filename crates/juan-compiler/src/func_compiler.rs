@@ -5,9 +5,8 @@ use juan_ir::{
     BasicBlock, BlockId, Function, InstructionKind, Operand, Rvalue, Terminator, TerminatorKind,
 };
 use juan_ir::{Constant, Instruction as IrInstruction};
-use juan_types::IntType;
 
-use crate::instruction_selection::{binary_instruction, unary_instruction};
+use crate::instruction_selection::{binary_instruction, integer_instruction, unary_instruction};
 
 pub(crate) struct FunctionCompiler<'a> {
     chunk: Chunk,
@@ -46,12 +45,8 @@ impl<'a> FunctionCompiler<'a> {
                 value: u8::from(value),
             },
 
-            Constant::Int {
-                bits,
-                ty: IntType::I32,
-            } => BytecodeInstruction::PushInt { value: bits as i32 },
-
-            Constant::Int { .. } => todo!("unsupported integer type"),
+            Constant::Int { bits, ty } => integer_instruction(bits, ty)
+                .expect("unsupported integer type reached code generation"),
 
             Constant::Unit => BytecodeInstruction::PushUnit {},
         };

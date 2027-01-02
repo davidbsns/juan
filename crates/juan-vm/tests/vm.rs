@@ -1,4 +1,7 @@
-use juan_bytecode::{Chunk, CompiledFunction, CompiledModule, Instruction::*, JumpKind, Opcode};
+use juan_bytecode::{
+    Chunk, CompiledFunction, CompiledModule, Instruction::*, JumpKind, Opcode,
+    error::InstructionError,
+};
 use juan_types::{FunctionId, FunctionSignature, IntType, TypeId, TypeKind};
 use juan_vm::{VM, error::VMError, value::Value};
 
@@ -18,7 +21,7 @@ fn function(name: &str, local_count: u32, emit: impl FnOnce(&mut Chunk)) -> Comp
 
 fn constant(value: i32) -> CompiledFunction {
     function("main", 0, |c| {
-        c.emit(PushInt { value });
+        c.emit(PushI32 { value });
         c.emit(Return {});
     })
 }
@@ -113,7 +116,7 @@ fn a_trap_inside_a_call_does_not_poison_the_next_call() {
     });
     let inner = function("inner", 0, |c| {
         for n in [1, 0] {
-            c.emit(PushInt { value: n });
+            c.emit(PushI32 { value: n });
         }
         c.emit(Div {});
         c.emit(Return {});
@@ -148,7 +151,7 @@ fn nested_calls_reject_too_few_or_too_many_arguments() {
     for count in [0, 2] {
         let main = function("main", 0, |c| {
             for _ in 0..count {
-                c.emit(PushInt { value: 42 });
+                c.emit(PushI32 { value: 42 });
             }
             c.emit(Call {
                 function: 1,
@@ -208,7 +211,7 @@ fn conditional_jumps_validate_only_taken_targets() {
                     value: condition as u8,
                 });
                 c.emit(op);
-                c.emit(PushInt { value: 42 });
+                c.emit(PushI32 { value: 42 });
                 c.emit(Return {});
             });
             if condition == taken_when {
@@ -238,12 +241,12 @@ fn conditional_jumps_consume_the_condition_on_both_paths() {
         (JumpKind::IfFalse, false, 10),
     ] {
         let result = run(|c| {
-            c.emit(PushInt { value: 10 });
+            c.emit(PushI32 { value: 10 });
             c.emit(PushBool {
                 value: condition as u8,
             });
             let skip = c.emit_jump(op);
-            c.emit(PushInt { value: 1 });
+            c.emit(PushI32 { value: 1 });
             c.emit(Add {});
             c.patch_jump(skip, c.bytes().len() as u32);
             c.emit(Return {});
@@ -258,7 +261,7 @@ fn jump_skips_unreachable_instructions() {
         let skip = c.emit_jump(JumpKind::Always);
         c.emit(Pop {});
         c.patch_jump(skip, c.bytes().len() as u32);
-        c.emit(PushInt { value: -42 });
+        c.emit(PushI32 { value: -42 });
         c.emit(Return {});
     });
     assert_eq!(result.unwrap(), Value::I32(-42));
@@ -273,27 +276,45 @@ fn run_raw(bytes: &[u8]) -> Result<Value, VMError> {
 
 #[test]
 fn unknown_opcode_reports_the_byte() {
-    assert!(matches!(run_raw(&[0xff]),
-        Err(VMError::TryFromPrimitiveOpcode(e)) if e.number == 0xff));
+    assert!(matches!(
+        run_raw(&[Opcode::PushUnit as u8, 0xff]),
+        Err(VMError::Instruction {
+            offset: 1,
+            source: InstructionError::InvalidOpcode(0xff),
+        })
+    ));
 }
 
 #[test]
 fn missing_return_reports_the_end_offset() {
     assert!(matches!(
         run(|_| {}),
-        Err(VMError::UnexpectedEndOfBytecode(0))
+        Err(VMError::Instruction {
+            offset: 0,
+            source: InstructionError::UnexpectedEnd,
+        })
     ));
     assert!(matches!(
         run(|c| c.emit(PushUnit {})),
-        Err(VMError::UnexpectedEndOfBytecode(1))
+        Err(VMError::Instruction {
+            offset: 1,
+            source: InstructionError::UnexpectedEnd,
+        })
     ));
 }
 
 #[test]
-fn truncated_operands_report_the_start_of_the_incomplete_read() {
+fn truncated_operands_report_the_start_of_the_instruction() {
     for op in [
         Opcode::PushBool,
-        Opcode::PushInt,
+        Opcode::PushI8,
+        Opcode::PushI16,
+        Opcode::PushI32,
+        Opcode::PushI64,
+        Opcode::PushU8,
+        Opcode::PushU16,
+        Opcode::PushU32,
+        Opcode::PushU64,
         Opcode::LoadLocal,
         Opcode::StoreLocal,
         Opcode::Jump,
@@ -301,13 +322,18 @@ fn truncated_operands_report_the_start_of_the_incomplete_read() {
         Opcode::JumpIfFalse,
         Opcode::Call,
     ] {
-        let mut bytes = vec![op as u8];
+        let mut bytes = vec![Opcode::PushUnit as u8, op as u8];
         for available in 0..op.size() - 1 {
             let result = run_raw(&bytes);
             bytes.push(0);
-            let expected = if available >= 4 { 5 } else { 1 };
             assert!(
-                matches!(result, Err(VMError::UnexpectedEndOfBytecode(ip)) if ip == expected),
+                matches!(
+                    result,
+                    Err(VMError::Instruction {
+                        offset: 1,
+                        source: InstructionError::UnexpectedEnd,
+                    })
+                ),
                 "{op:?} with {available} operand bytes: {result:?}"
             );
         }
@@ -349,7 +375,7 @@ fn binary_operations_require_a_left_operand() {
         Lt {},
     ] {
         let result = run(|c| {
-            c.emit(PushInt { value: 1 });
+            c.emit(PushI32 { value: 1 });
             c.emit(op);
         });
         assert!(
@@ -392,9 +418,20 @@ fn calls_reject_missing_arguments_and_invalid_function_ids() {
 }
 
 #[test]
-fn integer_operations_reject_boolean_operands() {
+fn negation_rejects_booleans() {
+    let result = run(|c| {
+        c.emit(PushBool { value: 1 });
+        c.emit(Neg {});
+    });
+    assert!(matches!(
+        result,
+        Err(VMError::InvalidNegation(TypeKind::Bool))
+    ));
+}
+
+#[test]
+fn numeric_binary_operations_reject_mixed_operands() {
     for op in [
-        Neg {},
         Add {},
         Sub {},
         Mul {},
@@ -407,17 +444,15 @@ fn integer_operations_reject_boolean_operands() {
     ] {
         let result = run(|c| {
             c.emit(PushBool { value: 1 });
-            if !matches!(op, Neg { .. }) {
-                c.emit(PushInt { value: 1 });
-            }
+            c.emit(PushI32 { value: 1 });
             c.emit(op);
         });
         assert!(
             matches!(
                 result,
                 Err(VMError::InvalidOperandType {
-                    expected: TypeKind::Int(IntType::I32),
-                    got: TypeKind::Bool
+                    expected: TypeKind::Bool,
+                    got: TypeKind::Int(IntType::I32)
                 })
             ),
             "{op:?}: {result:?}"
@@ -449,7 +484,7 @@ fn boolean_operations_reject_unit() {
 fn equality_rejects_mixed_types() {
     for op in [Eq {}, Ne {}] {
         let result = run(|c| {
-            c.emit(PushInt { value: 1 });
+            c.emit(PushI32 { value: 1 });
             c.emit(PushBool { value: 1 });
             c.emit(op);
         });
