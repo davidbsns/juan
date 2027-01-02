@@ -11,3 +11,18 @@ pub struct BasicBlock {
     pub instructions: Vec<Instruction>,
     pub terminator: Terminator,
 }
+
+#[derive(Debug, Default)]
+pub(crate) struct BlockBuilder {
+    pub instructions: Vec<Instruction>,
+    pub terminator: Option<Terminator>,
+}
+
+impl BlockBuilder {
+    pub(crate) fn finish(self) -> BasicBlock {
+        BasicBlock {
+            instructions: self.instructions,
+            terminator: self.terminator.expect("unterminated basic block"),
+        }
+    }
+}

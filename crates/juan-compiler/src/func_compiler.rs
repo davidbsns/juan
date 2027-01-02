@@ -1,138 +1,156 @@
-use juan_ast::{Expr, ExprId, Literal, Stmt, SyntaxTree, UnaryOp};
-use juan_bytecode::{Chunk, Instruction, JumpKind};
-use juan_sema::{Binding, SemanticFunction};
+use index_vec::IndexVec;
+use juan_bytecode::Instruction as BytecodeInstruction;
+use juan_bytecode::{Chunk, JumpKind};
+use juan_ir::{
+    BasicBlock, BlockId, Function, InstructionKind, Operand, Rvalue, Terminator, TerminatorKind,
+};
+use juan_ir::{Constant, Instruction as IrInstruction};
+use juan_types::IntType;
 
 use crate::instruction_selection::{binary_instruction, unary_instruction};
 
 pub(crate) struct FunctionCompiler<'a> {
     chunk: Chunk,
-    ast: &'a SyntaxTree,
-    function: &'a SemanticFunction,
+    function: &'a Function,
+    block_offsets: IndexVec<BlockId, usize>,
+    pending_jumps: Vec<(usize, BlockId)>,
 }
 
 impl<'a> FunctionCompiler<'a> {
-    pub fn new(ast: &'a SyntaxTree, function: &'a SemanticFunction) -> Self {
+    pub fn new(function: &'a Function) -> Self {
         Self {
             chunk: Chunk::new(),
-            ast,
             function,
+            block_offsets: IndexVec::new(),
+            pending_jumps: Vec::new(),
         }
     }
 
-    pub fn compile_expr(&mut self, id: ExprId) {
-        let node = &self.ast[id];
+    pub fn compile(mut self) -> Chunk {
+        for block in &self.function.blocks {
+            self.block_offsets.push(self.chunk.bytes().len());
+            self.compile_block(block);
+        }
 
-        match &node.expr {
-            Expr::Literal(literal) => match literal {
-                Literal::Int(i) => {
-                    self.chunk.emit(Instruction::PushInt {
-                        value: i32::try_from(*i).expect("integer literal checked by sema"),
-                    });
-                }
+        for (offset, target) in self.pending_jumps {
+            let target = self.block_offsets[target];
+            self.chunk.patch_jump(offset, target as u32);
+        }
 
-                Literal::Bool(b) => {
-                    self.chunk.emit(Instruction::PushBool { value: *b as u8 });
-                }
+        self.chunk
+    }
+
+    fn compile_constant(&mut self, constant: Constant) {
+        let instruction = match constant {
+            Constant::Bool(value) => BytecodeInstruction::PushBool {
+                value: u8::from(value),
             },
 
-            Expr::BinaryOp { op, left, right } => {
-                self.compile_expr(*left);
-                self.compile_expr(*right);
-                self.chunk.emit(binary_instruction(*op));
-            }
+            Constant::Int {
+                bits,
+                ty: IntType::I32,
+            } => BytecodeInstruction::PushInt { value: bits as i32 },
 
-            Expr::UnaryOp { op, operand } => {
-                if *op == UnaryOp::Neg
-                    && self.ast[self.ast.ungroup(*operand)].expr
-                        == Expr::Literal(Literal::Int(1 << 31))
-                {
-                    self.chunk.emit(Instruction::PushInt { value: i32::MIN });
-                } else {
-                    self.compile_expr(*operand);
-                    self.chunk.emit(unary_instruction(*op));
-                }
-            }
+            Constant::Int { .. } => todo!("unsupported integer type"),
 
-            Expr::Block { statements, tail } => {
-                for stmt in statements {
-                    match stmt {
-                        Stmt::ExprStmt(id) => {
-                            self.compile_expr(*id);
-                            self.chunk.emit(Instruction::Pop {})
-                        }
+            Constant::Unit => BytecodeInstruction::PushUnit {},
+        };
 
-                        Stmt::VariableDecl { name, value, .. } => {
-                            self.compile_expr(*value);
+        self.chunk.emit(instruction);
+    }
 
-                            let local = self.function.declarations[&name.span];
+    fn compile_operand(&mut self, operand: Operand) {
+        match operand {
+            Operand::Constant(constant) => self.compile_constant(constant),
 
-                            self.chunk
-                                .emit(Instruction::StoreLocal { slot: local.raw() });
-                        }
-                    }
-                }
-
-                if let Some(tail) = tail {
-                    self.compile_expr(*tail);
-                } else {
-                    self.chunk.emit(Instruction::PushUnit {});
-                }
-            }
-
-            Expr::If {
-                condition,
-                then_branch,
-                else_branch,
-            } => {
-                self.compile_expr(*condition);
-
-                let else_jump = self.chunk.emit_jump(JumpKind::IfFalse);
-
-                self.compile_expr(*then_branch);
-
-                let end_jump = self.chunk.emit_jump(JumpKind::Always);
-
-                self.chunk.patch_jump(else_jump);
-
-                if let Some(else_branch) = else_branch {
-                    self.compile_expr(*else_branch);
-                } else {
-                    self.chunk.emit(Instruction::PushUnit {});
-                }
-
-                self.chunk.patch_jump(end_jump);
-            }
-
-            Expr::Identifier(_) => {
-                let Binding::Local(local) = &self.function.bindings[&id] else {
-                    unreachable!("expected local binding");
-                };
-
-                self.chunk
-                    .emit(Instruction::LoadLocal { slot: local.raw() });
-            }
-
-            // TODO: this currently only works for same-module calls
-            Expr::Call { callee, args } => {
-                let Binding::Function(func_id) = &self.function.bindings[callee] else {
-                    unreachable!("expected function binding");
-                };
-
-                for arg in args {
-                    self.compile_expr(*arg);
-                }
-
-                self.chunk.emit(Instruction::Call {
-                    function: func_id.raw(),
-                    arguments: args.len() as u32,
-                });
-            }
-
-            Expr::Group { inner } => self.compile_expr(*inner),
+            Operand::Local(local) => self
+                .chunk
+                .emit(BytecodeInstruction::LoadLocal { slot: local.raw() }),
         }
     }
 
-    pub fn finish(self) -> Chunk {
-        self.chunk
+    fn compile_rvalue(&mut self, rvalue: Rvalue) {
+        match rvalue {
+            Rvalue::Use(operand) => self.compile_operand(operand),
+
+            Rvalue::Binary { op, lhs, rhs } => {
+                self.compile_operand(lhs);
+                self.compile_operand(rhs);
+                self.chunk.emit(binary_instruction(op));
+            }
+
+            Rvalue::Unary { op, operand } => {
+                self.compile_operand(operand);
+                self.chunk.emit(unary_instruction(op));
+            }
+        }
+    }
+
+    fn compile_instruction(&mut self, instruction: IrInstruction) {
+        match instruction.kind {
+            InstructionKind::Assign { destination, value } => {
+                self.compile_rvalue(value);
+
+                self.chunk.emit(BytecodeInstruction::StoreLocal {
+                    slot: destination.raw(),
+                });
+            }
+        }
+    }
+
+    fn compile_terminator(&mut self, terminator: &Terminator) {
+        match &terminator.kind {
+            TerminatorKind::Return(operand) => {
+                self.compile_operand(*operand);
+                self.chunk.emit(BytecodeInstruction::Return {});
+            }
+
+            TerminatorKind::Goto(block) => self.emit_jump(JumpKind::Always, *block),
+
+            TerminatorKind::Branch {
+                condition,
+                then_block,
+                else_block,
+            } => {
+                self.compile_operand(*condition);
+                self.emit_jump(JumpKind::IfTrue, *then_block);
+                self.emit_jump(JumpKind::Always, *else_block);
+            }
+
+            TerminatorKind::Call {
+                function,
+                arguments,
+                destination,
+                target,
+            } => {
+                for &arg in arguments {
+                    self.compile_operand(arg);
+                }
+
+                self.chunk.emit(BytecodeInstruction::Call {
+                    function: function.raw(),
+                    arguments: arguments.len() as u32,
+                });
+
+                self.chunk.emit(BytecodeInstruction::StoreLocal {
+                    slot: destination.raw(),
+                });
+
+                self.emit_jump(JumpKind::Always, *target);
+            }
+        }
+    }
+
+    fn compile_block(&mut self, block: &BasicBlock) {
+        for instruction in &block.instructions {
+            self.compile_instruction(*instruction);
+        }
+
+        self.compile_terminator(&block.terminator);
+    }
+
+    fn emit_jump(&mut self, kind: JumpKind, target: BlockId) {
+        let offset = self.chunk.emit_jump(kind);
+        self.pending_jumps.push((offset, target));
     }
 }

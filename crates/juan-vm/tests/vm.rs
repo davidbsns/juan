@@ -175,7 +175,7 @@ fn nested_calls_reject_too_few_or_too_many_arguments() {
 fn jump_to_the_end_of_the_chunk_is_invalid() {
     let result = run(|c| {
         let offset = c.emit_jump(JumpKind::Always);
-        c.patch_jump(offset);
+        c.patch_jump(offset, c.bytes().len() as u32);
     });
     assert!(matches!(
         result,
@@ -245,7 +245,7 @@ fn conditional_jumps_consume_the_condition_on_both_paths() {
             let skip = c.emit_jump(op);
             c.emit(PushInt { value: 1 });
             c.emit(Add {});
-            c.patch_jump(skip);
+            c.patch_jump(skip, c.bytes().len() as u32);
             c.emit(Return {});
         });
         assert_eq!(result.unwrap(), Value::I32(expected), "{op:?} {condition}");
@@ -257,7 +257,7 @@ fn jump_skips_unreachable_instructions() {
     let result = run(|c| {
         let skip = c.emit_jump(JumpKind::Always);
         c.emit(Pop {});
-        c.patch_jump(skip);
+        c.patch_jump(skip, c.bytes().len() as u32);
         c.emit(PushInt { value: -42 });
         c.emit(Return {});
     });

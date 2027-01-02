@@ -1,5 +1,5 @@
 use crate::error::DevError;
-use juan_bytecode::{CompiledModule, Opcode};
+use juan_bytecode::{CompiledModule, Instruction};
 
 pub fn print(module: &CompiledModule) -> Result<(), DevError> {
     println!("Module {}", module.name);
@@ -34,28 +34,39 @@ pub fn print(module: &CompiledModule) -> Result<(), DevError> {
     Ok(())
 }
 
-fn read<const N: usize>(bytes: &mut &[u8]) -> Option<[u8; N]> {
-    let (value, rest) = bytes.split_first_chunk()?;
-    *bytes = rest;
-    Some(*value)
-}
-
-fn decode(bytes: &mut &[u8], module: &CompiledModule) -> Option<(Opcode, String)> {
-    use Opcode::*;
-    let op = Opcode::try_from(read::<1>(bytes)?[0]).ok()?;
-    let operands = match op {
-        PushInt => i32::from_le_bytes(read(bytes)?).to_string(),
-        PushBool => (read::<1>(bytes)?[0] != 0).to_string(),
-        LoadLocal | StoreLocal => format!("slot {}", u32::from_le_bytes(read(bytes)?)),
-        Jump | JumpIfTrue | JumpIfFalse => format!("-> {:04}", u32::from_le_bytes(read(bytes)?)),
-        Call => {
-            let id = u32::from_le_bytes(read(bytes)?);
-            let count = u32::from_le_bytes(read(bytes)?);
-            let callee = module.functions.get(id as usize)?;
-            format!("#{id} {} ({count} args)", callee.name)
+fn decode(bytes: &mut &[u8], module: &CompiledModule) -> Option<(juan_bytecode::Opcode, String)> {
+    use Instruction::*;
+    let instruction = Instruction::decode(bytes).ok()?;
+    let operands = match instruction {
+        PushInt { value } => value.to_string(),
+        PushBool { value } => (value != 0).to_string(),
+        LoadLocal { slot } | StoreLocal { slot } => format!("slot {slot}"),
+        Jump { target } | JumpIfTrue { target } | JumpIfFalse { target } => {
+            format!("-> {target:04}")
         }
-        PushUnit | Add | Sub | Mul | Div | Rem | Neg | Not | Eq | Ne | Ge | Gt | Le | Lt | Pop
-        | Return => String::new(),
+        Call {
+            function,
+            arguments,
+        } => {
+            let callee = module.functions.get(function as usize)?;
+            format!("#{function} {} ({arguments} args)", callee.name)
+        }
+        PushUnit {}
+        | Add {}
+        | Sub {}
+        | Mul {}
+        | Div {}
+        | Rem {}
+        | Neg {}
+        | Not {}
+        | Eq {}
+        | Ne {}
+        | Ge {}
+        | Gt {}
+        | Le {}
+        | Lt {}
+        | Pop {}
+        | Return {} => String::new(),
     };
-    Some((op, operands))
+    Some((instruction.opcode(), operands))
 }

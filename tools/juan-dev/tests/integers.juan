@@ -1,0 +1,4 @@
+module integers
+
+fn choose(flag: bool): i8 => if flag { -128 } else { 127 }
+fn maximum(): u8 => 255

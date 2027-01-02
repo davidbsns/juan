@@ -21,4 +21,5 @@ juan-diagnostics.workspace = true
 juan-sema.workspace = true
 juan-types.workspace = true
 juan-span.workspace = true
+juan-ir.workspace = true
 thiserror.workspace = true

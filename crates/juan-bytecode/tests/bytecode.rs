@@ -167,6 +167,20 @@ fn mixed_width_instructions_have_no_padding() {
 }
 
 #[test]
+fn jumps_can_be_patched_backwards_after_layout() {
+    let mut chunk = Chunk::new();
+    chunk.emit(PushUnit {});
+    let target = chunk.bytes().len() as u32;
+    chunk.emit(Pop {});
+    let offset = chunk.emit_jump(JumpKind::Always);
+    chunk.emit(Return {});
+    chunk.patch_jump(offset, target);
+    let mut bytes = &chunk.bytes()[offset - 1..];
+    assert_eq!(Instruction::decode(&mut bytes).unwrap(), Jump { target: 1 });
+    assert_eq!(bytes, &[Opcode::Return as u8]);
+}
+
+#[test]
 fn jump_placeholder_starts_immediately_after_the_opcode() {
     for (kind, op) in [
         (JumpKind::Always, Opcode::Jump),
@@ -177,7 +191,7 @@ fn jump_placeholder_starts_immediately_after_the_opcode() {
         let offset = chunk.emit_jump(kind);
         assert_eq!(offset, 1);
         assert_eq!(chunk.bytes(), [op as u8, 0, 0, 0, 0]);
-        chunk.patch_jump(offset);
+        chunk.patch_jump(offset, chunk.bytes().len() as u32);
         assert_eq!(chunk.bytes(), [op as u8, 5, 0, 0, 0]);
     }
 }
@@ -189,10 +203,10 @@ fn patching_one_branch_preserves_other_targets_and_instructions() {
     let otherwise = chunk.emit_jump(JumpKind::IfFalse);
     chunk.emit(PushUnit {});
     let end = chunk.emit_jump(JumpKind::Always);
-    chunk.patch_jump(otherwise);
+    chunk.patch_jump(otherwise, chunk.bytes().len() as u32);
     assert_eq!(&chunk.bytes()[end..end + 4], &[0; 4]);
     chunk.emit(PushUnit {});
-    chunk.patch_jump(end);
+    chunk.patch_jump(end, chunk.bytes().len() as u32);
     chunk.emit(Return {});
     assert_eq!(
         chunk.bytes(),
@@ -224,9 +238,9 @@ fn nested_jumps_can_be_patched_in_reverse_order_across_byte_boundary() {
     for _ in 10..255 {
         chunk.emit(PushUnit {});
     }
-    chunk.patch_jump(inner);
+    chunk.patch_jump(inner, chunk.bytes().len() as u32);
     chunk.emit(Pop {});
-    chunk.patch_jump(outer);
+    chunk.patch_jump(outer, chunk.bytes().len() as u32);
     assert_eq!(&chunk.bytes()[inner..inner + 4], &[255, 0, 0, 0]);
     assert_eq!(&chunk.bytes()[outer..outer + 4], &[0, 1, 0, 0]);
 }
@@ -285,7 +299,7 @@ fn serialization_preserves_patched_targets_and_multibyte_local_counts() {
     let mut chunk = Chunk::new();
     let target = chunk.emit_jump(JumpKind::Always);
     chunk.emit(PushInt { value: -1 });
-    chunk.patch_jump(target);
+    chunk.patch_jump(target, chunk.bytes().len() as u32);
     chunk.emit(PushUnit {});
     chunk.emit(Return {});
     original.functions[0].chunk = chunk;

@@ -20,14 +20,7 @@ pub struct IntType {
 
 impl IntType {
     pub fn fits_literal(self, magnitude: u128, sign: Sign) -> bool {
-        let bits = match self.width {
-            IntWidth::W8 => 8,
-            IntWidth::W16 => 16,
-            IntWidth::W32 => 32,
-            IntWidth::W64 => 64,
-            IntWidth::W128 => 128,
-            IntWidth::Pointer => usize::BITS,
-        };
+        let bits = self.width.bits();
 
         match self.signedness {
             Signedness::Signed => {
@@ -36,7 +29,19 @@ impl IntType {
             }
 
             Signedness::Unsigned => {
-                sign == Sign::Positive && magnitude <= (u128::MAX >> (128 - bits))
+                sign == Sign::Positive && magnitude <= (u128::MAX >> (u128::BITS - bits))
+            }
+        }
+    }
+
+    pub fn literal_bits(self, magnitude: u128, sign: Sign) -> u128 {
+        debug_assert!(self.fits_literal(magnitude, sign));
+
+        match sign {
+            Sign::Positive => magnitude,
+            Sign::Negative => {
+                let mask = u128::MAX >> (u128::BITS - self.width.bits());
+                magnitude.wrapping_neg() & mask
             }
         }
     }

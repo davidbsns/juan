@@ -1,6 +1,6 @@
 use index_vec::IndexVec;
 use juan_span::{Span, Symbol};
-use juan_types::LocalId;
+use juan_types::{FunctionSignature, LocalId};
 
 use crate::{
     block::{BasicBlock, BlockId},
@@ -17,8 +17,9 @@ pub struct LocalDecl {
 pub struct Function {
     pub name: Symbol,
     pub return_type: MachineType,
-    pub parameter_count: u32,
+    pub return_type_span: Span,
     pub locals: IndexVec<LocalId, LocalDecl>,
     pub blocks: IndexVec<BlockId, BasicBlock>,
     pub span: Span,
+    pub signature: FunctionSignature,
 }

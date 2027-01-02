@@ -41,10 +41,8 @@ impl Chunk {
         self.bytes.len() - size_of::<u32>()
     }
 
-    pub fn patch_jump(&mut self, offset: usize) {
-        let target = self.bytes.len() as u32;
+    pub fn patch_jump(&mut self, offset: usize, target: u32) {
         let end = offset + size_of::<u32>();
-
         self.bytes[offset..end].copy_from_slice(&target.to_le_bytes());
     }
 

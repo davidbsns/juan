@@ -1,7 +1,20 @@
 mod block;
+mod builder;
 mod constant;
 mod function;
 mod instruction;
+mod lower;
+mod module;
 mod operand;
 mod terminator;
 mod ty;
+
+pub use block::{BasicBlock, BlockId};
+pub use constant::Constant;
+pub use function::{Function, LocalDecl};
+pub use instruction::{Instruction, InstructionKind};
+pub use lower::lower;
+pub use module::Module;
+pub use operand::{Operand, Rvalue};
+pub use terminator::{Terminator, TerminatorKind};
+pub use ty::MachineType;

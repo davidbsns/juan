@@ -1,10 +1,20 @@
 macro_rules! define_int_types {
-    ($($signed:ident, $unsigned:ident => $width:ident),* $(,)?) => {
+    ($($signed:ident, $unsigned:ident => $width:ident : $ty:ty),* $(,)?) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
         pub enum IntWidth {
             $(
                 $width,
             )*
+        }
+
+        impl IntWidth {
+            pub const fn bits(self) -> u32 {
+                match self {
+                    $(
+                        Self::$width => <$ty>::BITS,
+                    )*
+                }
+            }
         }
 
         impl IntType {
@@ -72,7 +82,9 @@ macro_rules! define_primitives {
         floats { $($format:ident => $float:ident;)+ }
         other { $($field:ident => $name:literal : $kind:expr;)+ }
     ) => {
-        $crate::macros::define_int_types! { $($signed, $unsigned => $width),+ }
+        $crate::macros::define_int_types! {
+            $($signed, $unsigned => $width : $i),+
+        }
         $crate::macros::define_float_types! { $($format),+ }
 
         $crate::macros::define_primitive_ids! {

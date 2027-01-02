@@ -183,6 +183,7 @@ dependencies = [
  "juan-ast",
  "juan-bytecode",
  "juan-diagnostics",
+ "juan-ir",
  "juan-lexer",
  "juan-parser",
  "juan-sema",
@@ -199,10 +200,12 @@ dependencies = [
  "juan-bytecode",
  "juan-compiler",
  "juan-diagnostics",
+ "juan-ir",
  "juan-lexer",
  "juan-parser",
  "juan-sema",
  "juan-span",
+ "juan-types",
  "thiserror",
 ]
 
@@ -221,8 +224,11 @@ version = "0.1.0"
 dependencies = [
  "index_vec",
  "juan-ast",
+ "juan-parser",
+ "juan-sema",
  "juan-span",
  "juan-types",
+ "proptest",
  "serde",
 ]
 
@@ -233,6 +239,7 @@ dependencies = [
  "juan-bytecode",
  "juan-compiler",
  "juan-diagnostics",
+ "juan-ir",
  "juan-lexer",
  "juan-parser",
  "juan-sema",

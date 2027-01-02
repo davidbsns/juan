@@ -13,11 +13,11 @@ pub fn compile(input: &str) -> Result<CompiledModule, JuanError> {
     let mut interner = Interner::new();
     let module = Parser::new(input, &mut interner)?.parse()?;
 
-    let module = Analyzer::new(&module, &mut interner).analyze()?;
-
     let compiler = Compiler::new();
 
-    let module = compiler.compile(module, &interner)?;
+    let semantic = Analyzer::new(&module, &mut interner).analyze()?;
+    let ir = juan_ir::lower(semantic, &mut interner);
+    let compiled = compiler.compile(ir, &interner)?;
 
-    Ok(module)
+    Ok(compiled)
 }

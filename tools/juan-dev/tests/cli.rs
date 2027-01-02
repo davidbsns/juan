@@ -19,10 +19,10 @@ fn dev(args: &[&str], success: bool) -> String {
 const SAMPLE: &str = "tests/example.juan";
 
 #[test]
-fn semantic_errors_block_check_and_bytecode_but_allow_ast_inspection() {
+fn semantic_errors_block_check_ir_and_bytecode_but_allow_ast_inspection() {
     let file = "tests/undefined.juan";
     assert!(dev(&["ast", file], true).contains("Identifier missing"));
-    for command in ["check", "bytecode"] {
+    for command in ["check", "ir", "bytecode"] {
         let output = dev(&[command, file], false);
         assert!(
             output.contains("E0204") && output.contains("missing"),
@@ -67,11 +67,45 @@ fn ast_shows_named_expressions() {
 }
 
 #[test]
+fn ir_shows_typed_values_calls_and_control_flow() {
+    let ir = dev(&["ir", SAMPLE], true);
+    for part in [
+        "Module demo",
+        "fn #0 zero() -> i32",
+        "fn #1 main() -> i32",
+        "bb0:",
+        "branch true -> true: bb1, false: bb2",
+        "call #0 zero() -> bb",
+        "goto bb",
+        "Div(",
+        "return 0i32",
+    ] {
+        assert!(ir.contains(part), "{part} missing from {ir}");
+    }
+    let start = include_str!("example.juan").rfind("zero()").unwrap();
+    assert!(
+        ir.lines().any(|line| line.contains("call #0 zero()")
+            && line.ends_with(&format!("@{start}..{}", start + 6))),
+        "{ir}"
+    );
+}
+
+#[test]
+fn ir_shows_signed_minimum_and_unsigned_maximum_before_bytecode_selection() {
+    let ir = dev(&["ir", "tests/integers.juan"], true);
+    assert!(ir.contains("fn #0 choose(_0: bool) -> i8"), "{ir}");
+    assert!(ir.contains("= -128i8"), "{ir}");
+    assert!(ir.contains("return 255u8"), "{ir}");
+}
+
+#[test]
 fn disassembly_resolves_calls_and_jumps() {
     let code = dev(&["bytecode", SAMPLE], true);
     for part in [
         "0000",
-        "JumpIfFalse",
+        "JumpIfTrue",
+        "StoreLocal",
+        "LoadLocal",
         "-> 00",
         "#0 zero (0 args)",
         "Div",

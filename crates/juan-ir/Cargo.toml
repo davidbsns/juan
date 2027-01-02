@@ -12,5 +12,10 @@ rust-version.workspace = true
 juan-types.workspace = true
 juan-span.workspace = true
 juan-ast.workspace = true
+juan-sema.workspace = true
 serde.workspace = true
 index_vec.workspace = true
+
+[dev-dependencies]
+juan-parser.workspace = true
+proptest.workspace = true

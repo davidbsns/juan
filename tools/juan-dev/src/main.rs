@@ -1,6 +1,7 @@
 mod ast;
 mod bytecode;
 mod error;
+mod ir;
 mod span;
 mod tokens;
 
@@ -16,6 +17,7 @@ const HELP: &str = "Usage: cargo dev <command> <file> [args...]
 
   tokens                 Show raw tokens, including whitespace, with byte ranges and text
   ast                    Print the parsed expression tree
+  ir                     Show typed locals, basic blocks and source byte ranges
   bytecode               Disassemble each compiled function
   check                  Check syntax and semantics without emitting bytecode
   span <start> <length>  Highlight a byte range (zero-based)";
@@ -38,9 +40,17 @@ fn main() -> ExitCode {
             ast::print(&parsed, &interner);
             Ok(())
         }),
+        ["ir", file] => with_file(file, |input| {
+            let (parsed, mut interner) = parse(input)?;
+            let semantic = Analyzer::new(&parsed, &mut interner).analyze()?;
+            let module = juan_ir::lower(semantic, &mut interner);
+            ir::print(&module, &interner);
+            Ok(())
+        }),
         ["bytecode", file] => with_file(file, |input| {
             let (parsed, mut interner) = parse(input)?;
-            let module = Analyzer::new(&parsed, &mut interner).analyze()?;
+            let semantic = Analyzer::new(&parsed, &mut interner).analyze()?;
+            let module = juan_ir::lower(semantic, &mut interner);
             bytecode::print(&Compiler::new().compile(module, &interner)?)
         }),
         ["check", file] => with_file(file, |input| {
